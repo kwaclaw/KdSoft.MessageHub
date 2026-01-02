@@ -46,7 +46,7 @@ namespace KdSoft.MessageHub
             var clientConnections = _connections.Keys;
 
             while (_channel.Reader.TryRead(out var sse)) {
-                if (sse.Event == Constants.CloseEvent) {
+                if (sse.Event == HubConstants.CloseEvent) {
                     result = false;
                 }
                 else if (!_isAbsoluteTimeout) {
@@ -54,7 +54,7 @@ namespace KdSoft.MessageHub
                     Used();
                 }
 
-                string msg = sse.Event == Constants.KeepAliveEvent
+                string msg = sse.Event == HubConstants.KeepAliveEvent
                     ? ":\n\n"
                     : $"event:{sse.Event}\nid:{sse.Id}\ndata:{sse.Data}\n\n";
 
@@ -103,7 +103,7 @@ namespace KdSoft.MessageHub
         }
 
         async Task InitializeResponse(HttpResponse response, CancellationToken cancelToken) {
-            response.ContentType = Constants.EventStreamHeaderValue;
+            response.ContentType = HubConstants.EventStreamHeaderValue;
             response.Headers[HeaderNames.CacheControl] = "no-cache";
             response.Headers[HeaderNames.Pragma] = "no-cache";
             //response.Headers[HeaderNames.Connection] = "keep-alive";
@@ -126,7 +126,7 @@ namespace KdSoft.MessageHub
                     timeoutMSecs = $"data:{remainingMSecs}\n";
                 }
             }
-            string msg = $"event:{Constants.ClientIdEvent}\nid:-1\ndata:{SubscriberId}\n{timeoutMSecs}\n";
+            string msg = $"event:{HubConstants.ClientIdEvent}\nid:-1\ndata:{SubscriberId}\n{timeoutMSecs}\n";
 
             await response.WriteAsync(msg, cancelToken).ConfigureAwait(false);
             await response.Body.FlushAsync(cancelToken).ConfigureAwait(false);

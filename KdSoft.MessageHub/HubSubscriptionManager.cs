@@ -17,15 +17,15 @@ namespace KdSoft.MessageHub
             this._options = options;
         }
 
-        public override M KeepAliveMessage() => new() { Event = Constants.KeepAliveEvent };
-        public override M CloseMessage() => new() { Event = Constants.CloseEvent };
+        public override M KeepAliveMessage() => new() { Event = HubConstants.KeepAliveEvent };
+        public override M CloseMessage() => new() { Event = HubConstants.CloseEvent };
 
         public override M TopicMessage<P>(IReadOnlyList<string> topicBits, Message<P> msg) {
             ArgumentNullException.ThrowIfNull(msg.Correlation, nameof(msg.Correlation));
             var eventData = new EventData<P>(msg.Correlation, msg.Payload);
             var dataJson = JsonSerializer.Serialize(eventData, _options);
             return new M {
-                Event = string.Join(Constants.TopicSeparator, topicBits),
+                Event = string.Join(HubConstants.TopicSeparator, topicBits),
                 Data = dataJson
             };
         }

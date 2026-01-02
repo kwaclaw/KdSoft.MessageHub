@@ -52,7 +52,7 @@ namespace KdSoft.MessageHub
             var lastEventId = Request.Headers["Last-Event-ID"].ToString();
 
             var acceptHeaders = Request.Headers[HeaderNames.Accept];
-            if (acceptHeaders.Count == 0 || acceptHeaders.Contains(Constants.EventStreamHeaderValue) || acceptHeaders.Contains(Constants.TextWildCardHeaderValue)) {
+            if (acceptHeaders.Count == 0 || acceptHeaders.Contains(HubConstants.EventStreamHeaderValue) || acceptHeaders.Contains(HubConstants.TextWildCardHeaderValue)) {
                 var (clientId, inactivityPeriod, clientIdMsg) = await EvaluateClientContext(clientGuid, clientContext).ConfigureAwait(false);
                 if (clientId == null) {
                     var clientIdTitle = "Missing ClientId";  //TODO localize

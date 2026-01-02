@@ -14,7 +14,7 @@ namespace KdSoft.MessageHub
 
         protected override string[] GetKeybits(string topic)
         {
-            return topic.Split(Constants.TopicSeparator, StringSplitOptions.RemoveEmptyEntries);
+            return topic.Split(HubConstants.TopicSeparator, StringSplitOptions.RemoveEmptyEntries);
         }
     }
 }

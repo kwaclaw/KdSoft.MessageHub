@@ -1,6 +1,6 @@
 ﻿namespace KdSoft.MessageHub
 {
-    public static class Constants
+    public static class HubConstants
     {
         public const string EventStreamHeaderValue = "text/event-stream";
         public const string TextWildCardHeaderValue = "text/*";
