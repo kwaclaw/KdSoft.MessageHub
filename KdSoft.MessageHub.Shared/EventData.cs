@@ -15,7 +15,7 @@
     {
         public EventData() { }
 
-        public EventData(Correlation correlation, P? payload = default) : base( correlation) {
+        public EventData(Correlation correlation, P? payload = default) : base(correlation) {
             this.Payload = payload;
         }
 

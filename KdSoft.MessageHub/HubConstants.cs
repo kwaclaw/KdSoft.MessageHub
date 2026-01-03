@@ -7,8 +7,12 @@
         public const string ClientIdEvent = "##setClientId";
         public const string KeepAliveEvent = "##keepAlive";
         public const string CloseEvent = "##close";
-        public const string WorkStationGuid = "workstation-guid";
-        public const string WorkStationId = "workstation-id";
         public const string TopicSeparator = "/";
+        public const string SubscriberIdHeader = "X-Subscriber-Id";
+        /// <summary>
+        /// Represents the HTTP header name used to specify the inactivity period in requests or responses.
+        /// </summary>
+        /// <remarks>The header value must be a .NET TimeSpan string and a boolean, separated by a semi-colon.</remarks>
+        public const string InactivityPeriodHeader = "X-Inactivity-Period";
     }
 }

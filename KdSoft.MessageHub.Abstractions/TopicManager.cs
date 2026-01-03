@@ -8,7 +8,7 @@ namespace KdSoft.MessageHub.Abstractions
         protected readonly Trie<string, string, T> _topics;
         protected readonly SubscriptionManager<M> _subscriptionManager;
 
-        public TopicManager(TimeSpan keepAlivePeriod, TimeSpan inactivityPeriod, SubscriptionManager<M> subscriptionManager) {
+        public TopicManager(SubscriptionManager<M> subscriptionManager) {
             _topics = new Trie<string, string, T>(GetKeybits);
             this._subscriptionManager = subscriptionManager;
         }
@@ -33,8 +33,8 @@ namespace KdSoft.MessageHub.Abstractions
             }
         }
 
-        public S SubscribeTopic<S>(string topic, string subscriberId, TimeSpan? queueInactivityPeriod) where S : notnull, Subscription<M> {
-            var subscription = _subscriptionManager.ActivateSubscription<S>(subscriberId, queueInactivityPeriod);
+        public S SubscribeTopic<S>(string topic, string subscriberId, TimeSpan? inactivityPeriod = null, bool isAbsoluteTimeout = false) where S : notnull, Subscription<M> {
+            var subscription = _subscriptionManager.ActivateSubscription<S>(subscriberId, inactivityPeriod, isAbsoluteTimeout);
             var topicNode = _topics.MoveToNode(topic);
             if (topicNode.Value is null) {
                 topicNode.Value = CreateTopic(topic);

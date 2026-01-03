@@ -7,13 +7,11 @@ namespace KdSoft.MessageHub
         where M : ServerSentEvent, new()
         where T : Topic
     {
-        public HubTopicManager(TimeSpan keepAlivePeriod, TimeSpan inactivityPeriod, SubscriptionManager<M> subscriptionManager)
-            : base(keepAlivePeriod, inactivityPeriod, subscriptionManager)
-        {
+        public HubTopicManager(SubscriptionManager<M> subscriptionManager)
+            : base(subscriptionManager) {
         }
 
-        protected override string[] GetKeybits(string topic)
-        {
+        protected override string[] GetKeybits(string topic) {
             return topic.Split(HubConstants.TopicSeparator, StringSplitOptions.RemoveEmptyEntries);
         }
     }

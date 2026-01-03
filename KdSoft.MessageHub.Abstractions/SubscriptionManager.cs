@@ -1,6 +1,5 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
-using System.Security.Cryptography.X509Certificates;
 using KdSoft.MessageHub.Shared;
 
 namespace KdSoft.MessageHub.Abstractions
@@ -37,9 +36,9 @@ namespace KdSoft.MessageHub.Abstractions
 
         protected abstract S CreateSubscription<S>(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout) where S : notnull, Subscription<M>;
 
-        public virtual S ActivateSubscription<S>(string subscriberId, TimeSpan? queueInactivityPeriod) where S : notnull, Subscription<M> {
+        public virtual S ActivateSubscription<S>(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout) where S : notnull, Subscription<M> {
             var result = _subscriptions.GetOrAdd(subscriberId, key => {
-                var queue = CreateSubscription<S>(subscriberId, queueInactivityPeriod, queueInactivityPeriod.HasValue);
+                var queue = CreateSubscription<S>(subscriberId, inactivityPeriod, isAbsoluteTimeout);
                 queue.Completion.ContinueWith((tsk) => {
                     _subscriptions.TryRemove(key, out var _);
                 });
