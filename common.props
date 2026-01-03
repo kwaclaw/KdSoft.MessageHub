@@ -1,14 +1,14 @@
 <Project>
 
   <PropertyGroup>
-    <Copyright>Copyright © Karl Waclawek 2023-2025</Copyright>
+    <Copyright>Copyright © Karl Waclawek 2023-2026</Copyright>
     <Authors>Karl Waclawek</Authors>
     <Company>KD Soft</Company>
   </PropertyGroup>
   
   <PropertyGroup>
-    <RootNamespace>KdSoft.$(MSBuildProjectName.Replace(" ", "_"))</RootNamespace>
-    <AssemblyName>KdSoft.$(MSBuildProjectName)</AssemblyName>
+    <RootNamespace>$(MSBuildProjectName.Replace(" ", "_"))</RootNamespace>
+    <AssemblyName>$(MSBuildProjectName)</AssemblyName>
   </PropertyGroup>
   
   <PropertyGroup>
