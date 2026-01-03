@@ -3,7 +3,7 @@ using VDS.Common.Tries;
 
 namespace KdSoft.MessageHub.Abstractions
 {
-    public abstract class TopicManager<M, T> where T : Topic
+    public abstract class TopicManager<M, T> where T : Topic<T>, new()
     {
         protected readonly Trie<string, string, T> _topics;
         protected readonly SubscriptionManager<M> _subscriptionManager;
@@ -18,8 +18,6 @@ namespace KdSoft.MessageHub.Abstractions
         // see https://www.nuget.org/packages/Nethereum.Merkle.Patricia
 
         protected abstract string[] GetKeybits(string topic);
-
-        protected abstract T CreateTopic(string topic);
 
         protected IEnumerable<Subscription<M>> GetSubscriptions(T topic) {
             var snapshot = topic.GetSubscriptions();
@@ -37,7 +35,7 @@ namespace KdSoft.MessageHub.Abstractions
             var subscription = _subscriptionManager.ActivateSubscription<S>(subscriberId, inactivityPeriod, isAbsoluteTimeout);
             var topicNode = _topics.MoveToNode(topic);
             if (topicNode.Value is null) {
-                topicNode.Value = CreateTopic(topic);
+                topicNode.Value = Topic<T>.Create(topic);
             }
             topicNode.Value.AddSubscription(subscriberId);
             return subscription;

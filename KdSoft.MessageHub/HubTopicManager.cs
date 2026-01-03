@@ -5,7 +5,7 @@ namespace KdSoft.MessageHub
 {
     public abstract class HubTopicManager<M, T>: TopicManager<M, T>
         where M : ServerSentEvent, new()
-        where T : Topic
+        where T : Topic<T>, new()
     {
         public HubTopicManager(SubscriptionManager<M> subscriptionManager)
             : base(subscriptionManager) {

@@ -1,6 +1,5 @@
 ﻿using System.Net;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
+using System.Runtime.InteropServices;
 using KdSoft.MessageHub.Abstractions;
 using KdSoft.MessageHub.Shared;
 using Microsoft.AspNetCore.Mvc;
@@ -13,7 +12,7 @@ namespace KdSoft.MessageHub
     [Route("[controller]/[action]")]
     public abstract class HubController<M, T>: ControllerBase
         where M : ServerSentEvent, new()
-        where T : Topic
+        where T : Topic<T>, new()
     {
         protected readonly HubTopicManager<M, T> _topicManager;
         protected readonly ILogger _logger;

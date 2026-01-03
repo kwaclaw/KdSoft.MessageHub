@@ -2,15 +2,23 @@
 
 namespace KdSoft.MessageHub.Abstractions
 {
-    public abstract class Topic
+    public class Topic<T> where T : Topic<T>, new()
     {
         ImmutableHashSet<string> _subscriptions = ImmutableHashSet.Create<string>();
+
+        protected Topic() { }
 
         public Topic(string topicPath) {
             this.TopicPath = topicPath;
         }
 
-        public string TopicPath { get; }
+        public static T Create(string topic) {
+            var result = new T();
+            result.TopicPath = topic;
+            return result;
+        }
+
+        public string TopicPath { get; private set; } = string.Empty;
 
         internal bool AddSubscription(string subscriptionId) {
             return ImmutableInterlocked.Update(ref _subscriptions, (set) => set.Add(subscriptionId));
