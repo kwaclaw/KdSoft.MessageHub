@@ -87,14 +87,14 @@ namespace KdSoft.MessageHub
         #region Messages Infrastructure
 
         /// <summary>
-        /// Posts message with payload of type P to topic.
+        /// Posts message with payload of type P to topic's suscription channels without waiting.
         /// </summary>
         /// <typeparam name="P">Type of payload.</typeparam>
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
         /// <param name="message">Message to post.</param>
-        protected Task<IActionResult> Post<P>(string topic, [FromBody] Message<P> message) where P : class {
+        protected IActionResult Post<P>(string topic, [FromBody] Message<P> message) where P : class {
             try {
-                var writeResult = _topicManager.TryWriteMessage(topic, message);
+                var writeResult = _topicManager.TryWriteMessage<P>(topic, message);
 
                 foreach (var (sub, posted) in writeResult) {
                     var msg = posted ? "Posted to" : "Failed to post to";
@@ -104,10 +104,34 @@ namespace KdSoft.MessageHub
                     );
                 }
 
-                return Task.FromResult((IActionResult)Ok(writeResult));
+                return Ok(writeResult);
             }
             catch (Exception ex) {
-                return Task.FromResult((IActionResult)BadRequest(ex));
+                return BadRequest(ex);
+            }
+        }
+
+        /// <summary>
+        /// Sends message with payload of type P to topic's suscription channels, waiting until written to the channels.
+        /// </summary>
+        /// <typeparam name="P">Type of payload.</typeparam>
+        /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
+        /// <param name="message">Message to send.</param>
+        protected async Task<IActionResult> Send<P>(string topic, [FromBody] Message<P> message) where P : class {
+            try {
+                var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message).ConfigureAwait(false);
+
+                foreach (var sub in writeResult) {
+                    _logger.LogInformation(
+                        "Sent to '{topic}': '{sender}' -> '{subscriberId}'",
+                        WebUtility.UrlEncode(topic), WebUtility.UrlEncode(message.Correlation?.Sender), WebUtility.UrlEncode(sub.SubscriberId)
+                    );
+                }
+
+                return Ok();
+            }
+            catch (Exception ex) {
+                return BadRequest(ex);
             }
         }
 

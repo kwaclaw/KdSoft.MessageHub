@@ -11,8 +11,13 @@ namespace KdSoft.MessageHub.Demo.Controllers
         }
 
         [HttpPost]
-        public Task<IActionResult> Post(string topic, [FromBody] Message<string> message) {
+        public IActionResult Post(string topic, [FromBody] Message<string> message) {
             return Post<string>(topic, message);
+        }
+
+        [HttpPost]
+        public Task<IActionResult> Send(string topic, [FromBody] Message<string> message) {
+            return Send<string>(topic, message);
         }
     }
 }
