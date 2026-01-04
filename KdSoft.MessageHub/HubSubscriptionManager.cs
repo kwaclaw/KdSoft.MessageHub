@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub
 {
-    public abstract class HubSubscriptionManager<M>: SubscriptionManager<M>
+    public abstract class HubSubscriptionManager<M, S>: SubscriptionManagerBase<M, S>
         where M : ServerSentEvent, new()
+        where S : HubSubscription<M>
     {
         protected readonly ILoggerFactory _loggerFactory;
         protected readonly JsonSerializerOptions _options;
@@ -21,7 +22,6 @@ namespace KdSoft.MessageHub
         public override M CloseMessage() => new() { Event = HubConstants.CloseEvent };
 
         public override M TopicMessage<P>(IReadOnlyList<string> topicBits, Message<P> msg) {
-            ArgumentNullException.ThrowIfNull(msg.Correlation, nameof(msg.Correlation));
             var eventData = new EventData<P>(msg.Correlation, msg.Payload);
             var dataJson = JsonSerializer.Serialize(eventData, _options);
             return new M {

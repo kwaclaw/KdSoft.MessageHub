@@ -2,12 +2,12 @@
 {
     public class TopicTests(ITestOutputHelper output)
     {
-        class TestTopic: Abstractions.Topic<TestTopic>
+        class TestTopic: Abstractions.TopicBase<TestTopic>
         {
             public int Count { get; private set; }
 
             public static TestTopic Create(string topic, int count) {
-                var result = Abstractions.Topic<TestTopic>.Create(topic);
+                var result = Abstractions.TopicBase<TestTopic>.Create(topic);
                 result.Count = count;
                 return result;
             }

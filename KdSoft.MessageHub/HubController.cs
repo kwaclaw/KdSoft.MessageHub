@@ -9,24 +9,25 @@ using Microsoft.Net.Http.Headers;
 namespace KdSoft.MessageHub
 {
     [ApiController]
-    [Route("[controller]/[action]")]
-    public abstract class HubController<M, T>: ControllerBase
+    [Route("[controller]/[action]/{**topic}")]
+    public abstract class HubController<M, S, T>: ControllerBase
         where M : ServerSentEvent, new()
-        where T : Topic<T>, new()
+        where S : HubSubscription<M>
+        where T : TopicBase<T>, new()
     {
-        protected readonly HubTopicManager<M, T> _topicManager;
+        protected readonly HubTopicManager<M, S, T> _topicManager;
         protected readonly ILogger _logger;
 
-        protected HubController(HubTopicManager<M, T> topicManager, ILogger logger) {
+        protected HubController(HubTopicManager<M, S, T> topicManager, ILogger logger) {
             this._topicManager = topicManager;
             this._logger = logger;
         }
 
         #region Server Events for SSE Client
 
-        async Task StartMessageEventStream<S>(string topic, string subscriberId, CancellationToken cancelToken) where S : HubSubscription<M> {
+        async Task StartMessageEventStream(string topic, string subscriberId, CancellationToken cancelToken) {
             var (inactivityPeriod, isAbsoluteTimeout) = GetInactivityPeriod(topic);
-            var subscription = _topicManager.SubscribeTopic<S>(topic, subscriberId, inactivityPeriod, isAbsoluteTimeout);
+            var subscription = _topicManager.SubscribeTopic(topic, subscriberId, inactivityPeriod, isAbsoluteTimeout);
 
             var clientConnectionTask = subscription.AddClientConnection(Response, cancelToken);
             var finished = await clientConnectionTask.ConfigureAwait(false);
@@ -47,8 +48,8 @@ namespace KdSoft.MessageHub
         /// <summary>
         /// Subscribes to server-sent events on the given topic.
         /// </summary>
-        [HttpGet("/{*topic}")]
-        public virtual async Task<IActionResult> Subscribe<S>(string topic, [FromQuery] string? subscriberId, CancellationToken cancelToken) where S : HubSubscription<M> {
+        [HttpGet]
+        public virtual async Task<IActionResult> Subscribe(string topic, [FromQuery] string? subscriberId, CancellationToken cancelToken) {
             var lastEventId = Request.Headers["Last-Event-ID"].ToString();
             subscriberId ??= Request.Headers[HubConstants.SubscriberIdHeader];
 
@@ -68,7 +69,7 @@ namespace KdSoft.MessageHub
                     _logger.LogInformation("Reconnected SSE: {subscriberId} - Last event id: {lastEventId}", WebUtility.UrlEncode(subscriberId), WebUtility.UrlEncode(lastEventId));
                 }
 
-                await StartMessageEventStream<S>(topic, subscriberId, cancelToken).ConfigureAwait(false);
+                await StartMessageEventStream(topic, subscriberId, cancelToken).ConfigureAwait(false);
 
                 // OkResult not right here, tries to set status code which is not allowed once the response has started
                 return new EmptyResult();

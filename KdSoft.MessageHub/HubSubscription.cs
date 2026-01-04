@@ -10,7 +10,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace KdSoft.MessageHub
 {
-    public class HubSubscription<M>: Subscription<M> where M : ServerSentEvent
+    public class HubSubscription<M>: SubscriptionBase<M> where M : ServerSentEvent
     {
         readonly Dictionary<string, TaskCompletionSource<string>> _pendingResponses;
         readonly object _syncObj = new();

@@ -2,13 +2,13 @@
 
 namespace KdSoft.MessageHub.Abstractions
 {
-    public class Topic<T> where T : Topic<T>, new()
+    public class TopicBase<T> where T : TopicBase<T>, new()
     {
         ImmutableHashSet<string> _subscriptions = ImmutableHashSet.Create<string>();
 
-        protected Topic() { }
+        protected TopicBase() { }
 
-        public Topic(string topicPath) {
+        public TopicBase(string topicPath) {
             this.TopicPath = topicPath;
         }
 

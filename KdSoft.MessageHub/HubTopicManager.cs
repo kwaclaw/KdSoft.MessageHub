@@ -3,11 +3,12 @@ using KdSoft.MessageHub.Shared;
 
 namespace KdSoft.MessageHub
 {
-    public abstract class HubTopicManager<M, T>: TopicManager<M, T>
+    public abstract class HubTopicManager<M, S, T>: TopicManagerBase<M, S, T>
         where M : ServerSentEvent, new()
-        where T : Topic<T>, new()
+        where S : HubSubscription<M>
+        where T : TopicBase<T>, new()
     {
-        public HubTopicManager(SubscriptionManager<M> subscriptionManager)
+        public HubTopicManager(SubscriptionManagerBase<M, S> subscriptionManager)
             : base(subscriptionManager) {
         }
 

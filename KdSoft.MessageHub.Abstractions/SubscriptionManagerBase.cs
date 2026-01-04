@@ -4,15 +4,15 @@ using KdSoft.MessageHub.Shared;
 
 namespace KdSoft.MessageHub.Abstractions
 {
-    public abstract class SubscriptionManager<M>: IDisposable
+    public abstract class SubscriptionManagerBase<M, S>: IDisposable where S: notnull, SubscriptionBase<M>
     {
         readonly Timer _lifeCycleTimer;
-        protected readonly ConcurrentDictionary<string, Subscription<M>> _subscriptions;
+        protected readonly ConcurrentDictionary<string, S> _subscriptions;
         protected readonly TimeSpan _inactivityPeriod;
 
-        public SubscriptionManager(TimeSpan keepAlivePeriod, TimeSpan inactivityPeriod) {
+        public SubscriptionManagerBase(TimeSpan keepAlivePeriod, TimeSpan inactivityPeriod) {
             this._inactivityPeriod = inactivityPeriod;
-            _subscriptions = new ConcurrentDictionary<string, Subscription<M>>();
+            _subscriptions = new ConcurrentDictionary<string, S>();
             _lifeCycleTimer = new Timer(ProcessLifeCycle, this, keepAlivePeriod, keepAlivePeriod);
         }
 
@@ -34,26 +34,26 @@ namespace KdSoft.MessageHub.Abstractions
         public abstract M CloseMessage();
         public abstract M TopicMessage<P>(IReadOnlyList<string> topicBits, Message<P> msg) where P : class;
 
-        protected abstract S CreateSubscription<S>(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout) where S : notnull, Subscription<M>;
+        protected abstract S CreateSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout);
 
-        public virtual S ActivateSubscription<S>(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout) where S : notnull, Subscription<M> {
+        public virtual S ActivateSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout) {
             var result = _subscriptions.GetOrAdd(subscriberId, key => {
-                var queue = CreateSubscription<S>(subscriberId, inactivityPeriod, isAbsoluteTimeout);
-                queue.Completion.ContinueWith((tsk) => {
+                var subscription = CreateSubscription(subscriberId, inactivityPeriod, isAbsoluteTimeout);
+                subscription.Completion.ContinueWith((tsk) => {
                     _subscriptions.TryRemove(key, out var _);
                 });
-                queue.Used();
-                return queue;
+                subscription.Used();
+                return subscription;
             });
-            return (S)result;
+            return result;
         }
 
-        public bool TryGet<Q>(string subscriberId, [MaybeNullWhen(false)] out Q queue) where Q : Subscription<M> {
-            if (_subscriptions.TryGetValue(subscriberId, out var mq)) {
-                queue = (Q)mq;
+        public bool TryGet(string subscriberId, [MaybeNullWhen(false)] out S subscription) {
+            if (_subscriptions.TryGetValue(subscriberId, out var sub)) {
+                subscription = sub;
                 return true;
             }
-            queue = default;
+            subscription = default;
             return false;
         }
 
