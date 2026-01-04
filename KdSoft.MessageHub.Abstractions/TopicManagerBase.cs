@@ -46,7 +46,7 @@ namespace KdSoft.MessageHub.Abstractions
         /// <summary>
         /// Returns all scubscriptions that match the given topic or any of its ancestor topics.
         /// </summary>
-        protected IEnumerable<(S, ArraySegment<string>)> GetSubscriptions(string topic) {
+        public IEnumerable<(S, ArraySegment<string>)> GetSubscriptions(string topic) {
             var topicBits = GetKeybits(topic);
             for (int i = 0; i < topicBits.Length; i++) {
                 var ancestorTopicBits = new ArraySegment<string>(topicBits, 0, i + 1);
@@ -85,10 +85,7 @@ namespace KdSoft.MessageHub.Abstractions
             return result;
         }
 
-        /// <summary>
-        /// For a given topic we want to deliver the message to all subscriptions that match this topic or any of its ancestors.
-        /// A subscription that matches a sub-topic of the given topic should not receive the message.
-        /// </summary>
+        /// <inheritdoc cref="TryWriteMessage{P}"/>
         public async Task<List<S>> WriteMessageAsync<P>(string topic, Message<P> msg) where P : class {
             List<Task>? taskList = null;
             var result = new List<S>();
