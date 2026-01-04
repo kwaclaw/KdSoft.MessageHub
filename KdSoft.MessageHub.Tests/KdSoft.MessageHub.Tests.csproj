@@ -27,7 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\KdSoft.MessageHub.Abstractions\KdSoft.MessageHub.Abstractions.csproj" />
+    <ProjectReference Include="..\KdSoft.MessageHub\KdSoft.MessageHub.csproj" />
   </ItemGroup>
 
 </Project>
