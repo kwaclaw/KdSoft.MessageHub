@@ -11,6 +11,7 @@
     <File Path="msbuild.bat" />
   </Folder>
   <Project Path="KdSoft.MessageHub.Abstractions/KdSoft.MessageHub.Abstractions.csproj" />
+  <Project Path="KdSoft.MessageHub.Demo/KdSoft.MessageHub.Demo.csproj" Id="ebea552f-aa88-4e07-b14b-55e0d8437bd2" />
   <Project Path="KdSoft.MessageHub.Shared/KdSoft.MessageHub.Shared.csproj" />
   <Project Path="KdSoft.MessageHub.Tests/KdSoft.MessageHub.Tests.csproj" Id="07fd26d1-e097-4f98-afa3-812b96b9eaa7" />
   <Project Path="KdSoft.MessageHub/KdSoft.MessageHub.csproj" />
