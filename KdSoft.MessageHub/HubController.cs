@@ -92,8 +92,7 @@ namespace KdSoft.MessageHub
         /// <typeparam name="P">Type of payload.</typeparam>
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
         /// <param name="message">Message to post.</param>
-        [HttpPost("/{*topic}")]
-        public virtual Task<IActionResult> PostMessage<P>(string topic, [FromBody] Message<P> message) where P : class {
+        protected Task<IActionResult> Post<P>(string topic, [FromBody] Message<P> message) where P : class {
             try {
                 var writeResult = _topicManager.TryWriteMessage(topic, message);
 
