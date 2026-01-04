@@ -76,11 +76,13 @@ namespace KdSoft.MessageHub.Abstractions
         /// Or, if a message is sent to "sports", only Subscription C will receive the message.
         /// Or, if a message is sent to "sports/summer", only Subscription C will receive the message.
         /// </remarks>
-        public IEnumerable<(S, bool)> TryWriteMessage<P>(string topic, Message<P> msg) where P : class {
+        public List<(S, bool)> TryWriteMessage<P>(string topic, Message<P> msg) where P : class {
+            var result = new List<(S, bool)>();
             foreach (var (subscription, topicBits) in GetSubscriptions(topic)) {
                 var written = subscription.TryWriteMessage(_subscriptionManager.TopicMessage(topicBits, msg));
-                yield return (subscription, written);
+                result.Add((subscription, written));
             }
+            return result;
         }
 
         /// <summary>
