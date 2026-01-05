@@ -14,12 +14,22 @@ Console.CancelKeyPress += (sender, eventArgs) => {
     eventArgs.Cancel = true;
 };
 
+string? subscriberId = null;
+
 Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
     try {
-        if (eventType.StartsWith("##"))
-            return new Message<string> { Payload = $"{eventType}: {System.Text.Encoding.UTF8.GetString(bytes)}" };
-        var msg = JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
-        return msg;
+        switch (eventType) {
+            case "##keepAlive":
+                return null;
+            case "##close":
+                cts.Cancel();
+                return null;
+            case "##setSubscriberId":
+                subscriberId = System.Text.Encoding.UTF8.GetString(bytes);
+                return new Message<string> { Payload = $"Subscriber Id: {subscriberId}" };
+            default:
+                return JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
+        }
     }
     catch (JsonException) {
         return new Message<string> { Payload = $"<invalid JSON: {System.Text.Encoding.UTF8.GetString(bytes)}>" };
@@ -38,7 +48,7 @@ Console.WriteLine("Started");
 
 using HttpClient client = new();
 
-using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(baseUri, "subscribe/topic1/topic2?subscriberId=123"));
+using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(baseUri, "subscribe/topic1/topic2"));
 sseRequest.Headers.Accept.ParseAdd("text/event-stream");
 using var response = await client.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead);
 
