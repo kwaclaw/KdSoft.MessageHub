@@ -15,7 +15,7 @@ namespace KdSoft.MessageHub
         readonly Dictionary<string, TaskCompletionSource<string>> _pendingResponses;
         readonly object _syncObj = new();
 
-        protected readonly ILogger _logger;
+        protected readonly ILogger<HubSubscription<M>> _logger;
         protected readonly ConcurrentDictionary<HubConnection, HttpResponse> _connections = new ConcurrentDictionary<HubConnection, HttpResponse>();
 
         int _isProcessing = 0;
@@ -23,7 +23,7 @@ namespace KdSoft.MessageHub
 
         protected int _eventId;
 
-        public HubSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout, ILogger logger, Channel<M>? channel = default)
+        public HubSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout, ILogger<HubSubscription<M>> logger, Channel<M>? channel = default)
             : base(subscriberId, inactivityPeriod, isAbsoluteTimeout, channel) {
             this._logger = logger;
             this._pendingResponses = new Dictionary<string, TaskCompletionSource<string>>();
