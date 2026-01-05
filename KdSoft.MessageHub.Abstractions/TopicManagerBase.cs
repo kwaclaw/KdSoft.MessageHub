@@ -4,7 +4,7 @@ using VDS.Common.Tries;
 namespace KdSoft.MessageHub.Abstractions
 {
     public abstract class TopicManagerBase<M, S, T>
-        where S: notnull, SubscriptionBase<M>
+        where S : notnull, SubscriptionBase<M>
         where T : TopicBase<T>, new()
     {
         protected readonly Trie<string, string, T> _topics;

@@ -16,7 +16,7 @@ namespace KdSoft.MessageHub.Tests
         }
 
         [HttpPost]
-        public Task<IActionResult >Send(string topic, [FromBody] Message<string> message) {
+        public Task<IActionResult> Send(string topic, [FromBody] Message<string> message) {
             return Send<string>(topic, message);
         }
     }

@@ -1,5 +1,6 @@
 ﻿using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
+using System.Text;
 using System.Text.Json;
 using KdSoft.MessageHub.Shared;
 
@@ -25,14 +26,14 @@ Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
                 cts.Cancel();
                 return null;
             case "##setSubscriberId":
-                subscriberId = System.Text.Encoding.UTF8.GetString(bytes);
+                subscriberId = Encoding.UTF8.GetString(bytes);
                 return new Message<string> { Payload = $"Subscriber Id: {subscriberId}" };
             default:
                 return JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
         }
     }
     catch (JsonException) {
-        return new Message<string> { Payload = $"<invalid JSON: {System.Text.Encoding.UTF8.GetString(bytes)}>" };
+        return new Message<string> { Payload = $"<invalid JSON: {Encoding.UTF8.GetString(bytes)}>" };
     }
 }
 
@@ -50,7 +51,7 @@ using HttpClient client = new();
 
 using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(baseUri, "subscribe/topic1/topic2"));
 sseRequest.Headers.Accept.ParseAdd("text/event-stream");
-using var response = await client.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead);
+using var response = await client.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token);
 
 using var stream = await response.Content.ReadAsStreamAsync();
 var eventTask = ReadEvents(stream);

@@ -4,7 +4,7 @@ using KdSoft.MessageHub.Shared;
 
 namespace KdSoft.MessageHub.Abstractions
 {
-    public abstract class SubscriptionManagerBase<M, S>: IDisposable where S: notnull, SubscriptionBase<M>
+    public abstract class SubscriptionManagerBase<M, S>: IDisposable where S : notnull, SubscriptionBase<M>
     {
         readonly Timer _lifeCycleTimer;
         protected readonly ConcurrentDictionary<string, S> _subscriptions;
