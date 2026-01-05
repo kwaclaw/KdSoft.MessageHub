@@ -4,7 +4,6 @@ using KdSoft.MessageHub.Abstractions;
 using KdSoft.MessageHub.Shared;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
-using Microsoft.Net.Http.Headers;
 
 namespace KdSoft.MessageHub
 {
@@ -53,7 +52,7 @@ namespace KdSoft.MessageHub
             var lastEventId = Request.Headers["Last-Event-ID"].ToString();
             subscriberId ??= Request.Headers[HubConstants.SubscriberIdHeader];
 
-            var acceptHeaders = Request.Headers[HeaderNames.Accept];
+            var acceptHeaders = Request.Headers.Accept;
             if (acceptHeaders.Count == 0 || acceptHeaders.Contains(HubConstants.EventStreamHeaderValue) || acceptHeaders.Contains(HubConstants.TextWildCardHeaderValue)) {
                 if (subscriberId == null) {
                     Span<byte> bytes = stackalloc byte[16];

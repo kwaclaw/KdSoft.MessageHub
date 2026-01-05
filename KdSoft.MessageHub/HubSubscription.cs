@@ -102,7 +102,7 @@ namespace KdSoft.MessageHub
             return result;
         }
 
-        async Task InitializeResponse(HttpResponse response, CancellationToken cancelToken) {
+        async Task InitializeSseResponse(HttpResponse response, CancellationToken cancelToken) {
             response.ContentType = HubConstants.EventStreamHeaderValue;
             response.Headers[HeaderNames.CacheControl] = "no-cache";
             response.Headers[HeaderNames.Pragma] = "no-cache";
@@ -175,7 +175,7 @@ namespace KdSoft.MessageHub
         /// <returns><c>true</c> when finished normally, <c>false</c> when cancelled.</returns>
         public async Task<bool> AddClientConnection(HttpResponse response, CancellationToken connectionToken) {
             var connectionTokenSource = CancellationTokenSource.CreateLinkedTokenSource(connectionToken);
-            await InitializeResponse(response, connectionTokenSource.Token).ConfigureAwait(false);
+            await InitializeSseResponse(response, connectionTokenSource.Token).ConfigureAwait(false);
 
             var clientConnection = new HubConnection(connectionTokenSource);
             ActivateProcessing(clientConnection, response);

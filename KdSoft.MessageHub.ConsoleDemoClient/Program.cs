@@ -32,10 +32,17 @@ async Task ReadEvents(Stream stream) {
     }
 }
 
+var baseUri = new Uri("https://localhost:7000/message/");
+
 Console.WriteLine("Started");
 
 using HttpClient client = new();
-using Stream stream = await client.GetStreamAsync("https://localhost:7000/message/subscribe/topic1/topic2?subscriberId=123", cts.Token);
+
+using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(baseUri, "subscribe/topic1/topic2?subscriberId=123"));
+sseRequest.Headers.Accept.ParseAdd("text/event-stream");
+using var response = await client.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead);
+
+using var stream = await response.Content.ReadAsStreamAsync();
 var eventTask = ReadEvents(stream);
 
 while (!cts.IsCancellationRequested) {
@@ -45,11 +52,8 @@ while (!cts.IsCancellationRequested) {
 
     try {
         var message = new Message<string> { Payload = line };
-        using HttpRequestMessage request = new(HttpMethod.Post, "https://localhost:7000/message/post/topic1/topic2") {
-            Content = JsonContent.Create(message)
-        };
-        using HttpResponseMessage response = await client.SendAsync(request, cts.Token);
-        response.EnsureSuccessStatusCode();
+        using var postResponse = await client.PostAsync(new Uri(baseUri, "send/topic1/topic2"), JsonContent.Create(message), cts.Token);
+        postResponse.EnsureSuccessStatusCode();
     }
     catch (Exception ex) {
         Console.WriteLine(ex);
