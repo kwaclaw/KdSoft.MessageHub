@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using KdSoft.MessageHub.Abstractions;
 using KdSoft.MessageHub.Shared;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub
@@ -58,7 +59,7 @@ namespace KdSoft.MessageHub
                     Span<byte> bytes = stackalloc byte[16];
                     var subscriberGuid = Guid.NewGuid();
                     MemoryMarshal.Write(bytes, in subscriberGuid);
-                    subscriberId = Convert.ToBase64String(bytes);
+                    subscriberId = WebEncoders.Base64UrlEncode(bytes);
                 }
 
                 if (string.IsNullOrEmpty(lastEventId)) {
