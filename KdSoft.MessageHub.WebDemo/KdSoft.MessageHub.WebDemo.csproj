@@ -6,4 +6,8 @@
     <ProjectReference Include="..\KdSoft.MessageHub\KdSoft.MessageHub.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Models\" />
+  </ItemGroup>
+
 </Project>

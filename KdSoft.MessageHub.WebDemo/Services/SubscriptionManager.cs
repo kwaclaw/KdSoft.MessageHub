@@ -1,7 +1,7 @@
 ﻿using System.Text.Json;
 using KdSoft.MessageHub.Shared;
 
-namespace KdSoft.MessageHub.Demo.Services
+namespace KdSoft.MessageHub.WebDemo.Services
 {
     public class SubscriptionManager: HubSubscriptionManager<ServerSentEvent, Subscription>
     {

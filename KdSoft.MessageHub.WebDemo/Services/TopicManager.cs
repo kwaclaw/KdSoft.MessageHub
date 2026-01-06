@@ -1,6 +1,6 @@
 ﻿using KdSoft.MessageHub.Shared;
 
-namespace KdSoft.MessageHub.Demo.Services
+namespace KdSoft.MessageHub.WebDemo.Services
 {
     public class TopicManager: HubTopicManager<ServerSentEvent, Subscription, Topic>
     {

@@ -1,10 +1,11 @@
 using System.Text.Json;
-using KdSoft.MessageHub.Demo.Services;
+using KdSoft.MessageHub.WebDemo.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
-builder.Services.AddControllersWithViews();
+builder.Services.AddRazorPages();
+
 builder.Services.AddSingleton<SubscriptionManager>(sp => {
     var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
     var options = new JsonSerializerOptions {
@@ -35,10 +36,8 @@ app.UseAuthorization();
 
 app.MapStaticAssets();
 
-app.MapControllerRoute(
-    name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}")
-    .WithStaticAssets();
+app.MapRazorPages()
+   .WithStaticAssets();
 
 app.MapControllers();
 

@@ -1,8 +1,8 @@
-﻿using KdSoft.MessageHub.Demo.Services;
+﻿using KdSoft.MessageHub.WebDemo.Services;
 using KdSoft.MessageHub.Shared;
 using Microsoft.AspNetCore.Mvc;
 
-namespace KdSoft.MessageHub.Demo.Controllers
+namespace KdSoft.MessageHub.WebDemo.Controllers
 {
     public class MessageController: HubController<ServerSentEvent, Subscription, Topic>
     {

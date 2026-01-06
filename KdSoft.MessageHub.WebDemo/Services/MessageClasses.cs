@@ -2,7 +2,7 @@
 using KdSoft.MessageHub.Abstractions;
 using KdSoft.MessageHub.Shared;
 
-namespace KdSoft.MessageHub.Demo.Services
+namespace KdSoft.MessageHub.WebDemo.Services
 {
     public class Subscription: HubSubscription<ServerSentEvent>
     {
