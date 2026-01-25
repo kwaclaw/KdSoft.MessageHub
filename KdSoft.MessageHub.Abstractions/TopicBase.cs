@@ -4,7 +4,7 @@ namespace KdSoft.MessageHub.Abstractions
 {
     public class TopicBase<T> where T : TopicBase<T>, new()
     {
-        ImmutableHashSet<string> _subscriptions = ImmutableHashSet.Create<string>();
+        ImmutableHashSet<string> _subscriptions = [];
 
         protected TopicBase() { }
 

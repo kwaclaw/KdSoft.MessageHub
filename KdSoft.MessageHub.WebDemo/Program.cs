@@ -16,7 +16,8 @@ builder.Services.AddSingleton<SubscriptionManager>(sp => {
         keepAlivePeriod: TimeSpan.FromSeconds(15),
         inactivityPeriod: TimeSpan.FromMinutes(2),
         loggerFactory: loggerFactory,
-        options: options);
+        options: options
+    );
 });
 builder.Services.AddSingleton<TopicManager>();
 
@@ -36,8 +37,7 @@ app.UseAuthorization();
 
 app.MapStaticAssets();
 
-app.MapRazorPages()
-   .WithStaticAssets();
+app.MapRazorPages().WithStaticAssets();
 
 app.MapControllers();
 

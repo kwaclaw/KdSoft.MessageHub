@@ -23,7 +23,7 @@ namespace KdSoft.MessageHub
 
         protected int _eventId;
 
-        public HubSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout, ILogger<HubSubscription<M>> logger, Channel<M>? channel = default)
+        public HubSubscription(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout, ILogger<HubSubscription<M>> logger, Channel<M>? channel = default)
             : base(subscriberId, inactivityPeriod, isAbsoluteTimeout, channel) {
             this._logger = logger;
             this._pendingResponses = new Dictionary<string, TaskCompletionSource<string>>();
@@ -118,9 +118,9 @@ namespace KdSoft.MessageHub
             // before starting the WaitToReadAsync() loop
 
             var timeoutMSecs = "";
-            if (_inactivityPeriod.HasValue) {
+            if (_inactivityPeriod > TimeSpan.Zero) {
                 var queueAgeMSecs = Environment.TickCount - TimeStamp;
-                var remainingMSecs = (int)_inactivityPeriod.Value.TotalMilliseconds - queueAgeMSecs;
+                var remainingMSecs = (int)_inactivityPeriod.TotalMilliseconds - queueAgeMSecs;
                 // don't bother if only a small time is remaining
                 if (remainingMSecs > 1000) {
                     timeoutMSecs = $"data:{remainingMSecs}\n";

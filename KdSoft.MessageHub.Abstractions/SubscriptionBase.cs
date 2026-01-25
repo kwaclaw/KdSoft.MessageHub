@@ -7,10 +7,10 @@ namespace KdSoft.MessageHub.Abstractions
         readonly string _subscriberId;
 
         protected readonly Channel<M> _channel;
-        protected readonly TimeSpan? _inactivityPeriod;
+        protected readonly TimeSpan _inactivityPeriod;
         protected readonly bool _isAbsoluteTimeout;
 
-        public SubscriptionBase(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout, Channel<M>? channel = default) {
+        public SubscriptionBase(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout, Channel<M>? channel = default) {
             this._channel = channel ?? Channel.CreateUnbounded<M>();
             this._subscriberId = subscriberId;
             this._inactivityPeriod = inactivityPeriod;
@@ -19,7 +19,7 @@ namespace KdSoft.MessageHub.Abstractions
 
         public string SubscriberId => _subscriberId;
 
-        public TimeSpan? InactivityPeriod => _inactivityPeriod;
+        public TimeSpan InactivityPeriod => _inactivityPeriod;
 
         public bool IsAbsoluteTimeout => _isAbsoluteTimeout;
 

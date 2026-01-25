@@ -9,9 +9,11 @@ namespace KdSoft.MessageHub.Abstractions
         readonly Timer _lifeCycleTimer;
         protected readonly ConcurrentDictionary<string, S> _subscriptions;
         protected readonly TimeSpan _inactivityPeriod;
+        protected readonly bool _isAbsoluteTimeout;
 
-        public SubscriptionManagerBase(TimeSpan keepAlivePeriod, TimeSpan inactivityPeriod) {
+        public SubscriptionManagerBase(TimeSpan keepAlivePeriod, TimeSpan inactivityPeriod, bool isAbsoluteTimeout) {
             this._inactivityPeriod = inactivityPeriod;
+            this._isAbsoluteTimeout = isAbsoluteTimeout;
             _subscriptions = new ConcurrentDictionary<string, S>();
             _lifeCycleTimer = new Timer(ProcessLifeCycle, this, keepAlivePeriod, keepAlivePeriod);
         }
@@ -34,14 +36,16 @@ namespace KdSoft.MessageHub.Abstractions
         public abstract M CloseMessage();
         public abstract M TopicMessage<P>(IReadOnlyList<string> topicBits, Message<P> msg) where P : class;
 
-        protected abstract S CreateSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout);
+        protected abstract S CreateSubscription(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout);
 
-        public virtual S ActivateSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout) {
+        public virtual S ActivateSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool? isAbsoluteTimeout) {
             var result = _subscriptions.GetOrAdd(subscriberId, key => {
-                var subscription = CreateSubscription(subscriberId, inactivityPeriod, isAbsoluteTimeout);
+                var subscription = CreateSubscription(
+                    subscriberId, inactivityPeriod ?? this._inactivityPeriod, isAbsoluteTimeout ?? this._isAbsoluteTimeout);
                 subscription.Completion.ContinueWith((tsk) => {
                     _subscriptions.TryRemove(key, out var _);
                 });
+                // on creation initialize the time stamp
                 subscription.Used();
                 return subscription;
             });
@@ -58,13 +62,12 @@ namespace KdSoft.MessageHub.Abstractions
         }
 
         public void ProcessLifeCycle(object? state) {
-            var globalInactivityMSecs = this._inactivityPeriod.TotalMilliseconds;
             foreach (var entry in _subscriptions) {
                 var subscription = entry.Value;
                 // integer subtraction is immune to rollover, e.g. unchecked(int.MaxValue + y) - (int.MaxValue - x) = y + x;
                 // Environment.TickCount rolls over from int.Maxvalue to int.MinValue!
                 var deltaMSecs = Environment.TickCount - subscription.TimeStamp;
-                var inactivityMSecs = subscription.InactivityPeriod?.TotalMilliseconds ?? globalInactivityMSecs;
+                var inactivityMSecs = subscription.InactivityPeriod.TotalMilliseconds;
                 if (deltaMSecs < inactivityMSecs) {
                     subscription.TryWriteMessage(KeepAliveMessage());
                 }

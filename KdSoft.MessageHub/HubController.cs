@@ -40,9 +40,9 @@ namespace KdSoft.MessageHub
         /// <summary>
         /// Gets the inactivity period for the given topic or request headers/parameters.
         /// </summary>
-        protected virtual (TimeSpan?, bool) GetInactivityPeriod(string topic) {
-            // by default, no per-topic or per request inactivity period
-            return (null, false);
+        protected virtual (TimeSpan?, bool?) GetInactivityPeriod(string topic) {
+            // by default, no per-topic or per request inactivity period is defined
+            return (null, null);
         }
 
         /// <summary>

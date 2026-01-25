@@ -6,10 +6,10 @@ namespace KdSoft.MessageHub.Tests
 {
     public class TestSubscriptionManager: HubSubscriptionManager<ServerSentEvent, TestSubscription>
     {
-        public TestSubscriptionManager(TimeSpan keepAlivePeriod, TimeSpan inactivityPeriod, ILoggerFactory loggerFactory, JsonSerializerOptions options) : base(keepAlivePeriod, inactivityPeriod, loggerFactory, options) {
+        public TestSubscriptionManager(TimeSpan keepAlivePeriod, ILoggerFactory loggerFactory, JsonSerializerOptions options, TimeSpan inactivityPeriod) : base(keepAlivePeriod, loggerFactory, options, inactivityPeriod) {
         }
 
-        protected override TestSubscription CreateSubscription(string subscriberId, TimeSpan? inactivityPeriod, bool isAbsoluteTimeout) {
+        protected override TestSubscription CreateSubscription(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout) {
             return new TestSubscription(subscriberId, inactivityPeriod, isAbsoluteTimeout, _loggerFactory.CreateLogger<TestSubscription>(), null);
         }
     }

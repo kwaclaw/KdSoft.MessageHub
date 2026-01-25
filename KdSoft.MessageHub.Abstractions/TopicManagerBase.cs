@@ -33,7 +33,7 @@ namespace KdSoft.MessageHub.Abstractions
             }
         }
 
-        public S SubscribeTopic(string topic, string subscriberId, TimeSpan? inactivityPeriod = null, bool isAbsoluteTimeout = false) {
+        public S SubscribeTopic(string topic, string subscriberId, TimeSpan? inactivityPeriod = null, bool? isAbsoluteTimeout = null) {
             var subscription = _subscriptionManager.ActivateSubscription(subscriberId, inactivityPeriod, isAbsoluteTimeout);
             var topicNode = _topics.MoveToNode(topic);
             if (topicNode.Value is null) {

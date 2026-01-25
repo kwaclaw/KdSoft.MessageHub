@@ -12,8 +12,13 @@ namespace KdSoft.MessageHub
         protected readonly ILoggerFactory _loggerFactory;
         protected readonly JsonSerializerOptions _options;
 
-        public HubSubscriptionManager(TimeSpan keepAlivePeriod, TimeSpan inactivityPeriod, ILoggerFactory loggerFactory, JsonSerializerOptions options)
-            : base(keepAlivePeriod, inactivityPeriod == default(TimeSpan) ? TimeSpan.FromMinutes(10) : inactivityPeriod) {
+        public HubSubscriptionManager(
+            TimeSpan keepAlivePeriod,
+            ILoggerFactory loggerFactory,
+            JsonSerializerOptions options,
+            TimeSpan inactivityPeriod = default,
+            bool isAbsoluteTimeout = false
+        ) : base(keepAlivePeriod, inactivityPeriod, isAbsoluteTimeout) {
             this._loggerFactory = loggerFactory;
             this._options = options;
         }
