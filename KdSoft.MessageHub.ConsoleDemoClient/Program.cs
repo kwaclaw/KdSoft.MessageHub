@@ -15,7 +15,8 @@ Console.CancelKeyPress += (sender, eventArgs) => {
     eventArgs.Cancel = true;
 };
 
-string? subscriberId = null;
+//string? subscriberId = null;
+//string? timeoutMs = null;
 
 Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
     try {
@@ -26,8 +27,13 @@ Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
                 cts.Cancel();
                 return null;
             case "##setSubscriberId":
-                subscriberId = Encoding.UTF8.GetString(bytes);
-                return new Message<string> { Payload = $"Subscriber Id: {subscriberId}" };
+                var eventData = Encoding.UTF8.GetString(bytes);
+                var msg = eventData?.Split('\n') switch {
+                    [var subscriberId] => new Message<string> { Payload = $"Subscriber Id: {subscriberId}" },
+                    [var subscriberId, var timeoutMs] => new Message<string> { Payload = $"Subscriber Id: {subscriberId}\nTimeout: {timeoutMs}" },
+                    _ => new Message<string> { Payload = "" }
+                };
+                return msg;
             default:
                 return JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
         }
