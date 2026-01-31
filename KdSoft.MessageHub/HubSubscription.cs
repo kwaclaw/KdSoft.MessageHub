@@ -16,7 +16,7 @@ namespace KdSoft.MessageHub
         readonly object _syncObj = new();
 
         protected readonly ILogger<HubSubscription<M>> _logger;
-        protected readonly ConcurrentDictionary<HubConnection, HttpResponse> _connections = new ConcurrentDictionary<HubConnection, HttpResponse>();
+        protected readonly ConcurrentDictionary<HubConnection, HttpResponse> _connections = new();
 
         int _isProcessing = 0;
         Task? _processingTask;
