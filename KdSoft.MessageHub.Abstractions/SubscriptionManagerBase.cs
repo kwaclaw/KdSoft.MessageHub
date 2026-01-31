@@ -34,7 +34,7 @@ namespace KdSoft.MessageHub.Abstractions
 
         public abstract M KeepAliveMessage();
         public abstract M CloseMessage();
-        public abstract M TopicMessage<P>(IReadOnlyList<string> topicBits, Message<P> msg) where P : class;
+        public abstract M TopicMessage<P>(IReadOnlyList<string> topicBits, Message<P> msg);
 
         protected abstract S CreateSubscription(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout);
 

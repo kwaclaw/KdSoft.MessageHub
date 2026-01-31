@@ -47,18 +47,26 @@ namespace KdSoft.MessageHub.Tests
         [Fact]
         public async Task TestTopicSubscription() {
             var topicPath = "topic1/topic2";
-            var sub = _topicManager.SubscribeTopic(topicPath, "123");
+            var sub123 = _topicManager.SubscribeTopic(topicPath, "123");
+            var sub456 = _topicManager.SubscribeTopic(topicPath, "456");
             _output.WriteLine($"Subscribed to topic: {topicPath}");
 
             foreach (var (subscription, topicBits) in _topicManager.GetSubscriptions(topicPath)) {
                 _output.WriteLine($"Found subscription: {subscription.SubscriberId} on topic bits: {string.Join('/', (IReadOnlyList<string>)topicBits)}");
             }
 
+            var runTask123 = Task.Run(async () => {
+                while (await sub123.Channel.Reader.WaitToReadAsync(TestContext.Current.CancellationToken)) {
+                    while (sub123.Channel.Reader.TryRead(out var msg)) {
+                        _output.WriteLine($"{sub123.SubscriberId}: Received message: {msg.Data}");
+                    }
+                }
+            }, TestContext.Current.CancellationToken);
 
-            var runTask = Task.Run(async () => {
-                while (await sub.Channel.Reader.WaitToReadAsync(TestContext.Current.CancellationToken)) {
-                    while (sub.Channel.Reader.TryRead(out var msg)) {
-                        _output.WriteLine($"{sub.SubscriberId}: Received message: {msg.Data}");
+            var runTask456 = Task.Run(async () => {
+                while (await sub456.Channel.Reader.WaitToReadAsync(TestContext.Current.CancellationToken)) {
+                    while (sub456.Channel.Reader.TryRead(out var msg)) {
+                        _output.WriteLine($"{sub456.SubscriberId}: Received message: {msg.Data}");
                     }
                 }
             }, TestContext.Current.CancellationToken);
@@ -66,9 +74,14 @@ namespace KdSoft.MessageHub.Tests
             foreach (var (subscription, written) in _topicManager.TryWriteMessage<string>(topicPath, new Message<string> { Payload = "Hello, World!" })) {
                 _output.WriteLine($"Message to {subscription.SubscriberId}: {(written ? "delivered" : "not delivered")}");
             }
-            sub.TryComplete();
+            foreach (var (subscription, written) in _topicManager.TryWriteMessage<string>(topicPath, new Message<string> { Payload = "Hello, World!" }, false, "456")) {
+                _output.WriteLine($"Message to {subscription.SubscriberId}: {(written ? "delivered" : "not delivered")}");
+            }
 
-            await runTask;
+            sub123.TryComplete();
+            sub456.TryComplete();
+
+            await Task.WhenAll(runTask123, runTask456);
         }
     }
 }

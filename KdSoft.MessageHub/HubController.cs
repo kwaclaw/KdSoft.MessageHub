@@ -92,9 +92,11 @@ namespace KdSoft.MessageHub
         /// <typeparam name="P">Type of payload.</typeparam>
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
         /// <param name="message">Message to post.</param>
-        protected IActionResult Post<P>(string topic, [FromBody] Message<P> message) where P : class {
+        /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
+        /// <param name="subId">If given, only the subscriptions with this ID receives the message.</param>
+        protected IActionResult Post<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subId) {
             try {
-                var writeResult = _topicManager.TryWriteMessage<P>(topic, message);
+                var writeResult = _topicManager.TryWriteMessage<P>(topic, message, exact, subId);
 
                 foreach (var (sub, posted) in writeResult) {
                     var msg = posted ? "Posted to" : "Failed to post to";
@@ -117,9 +119,11 @@ namespace KdSoft.MessageHub
         /// <typeparam name="P">Type of payload.</typeparam>
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
         /// <param name="message">Message to send.</param>
-        protected async Task<IActionResult> Send<P>(string topic, [FromBody] Message<P> message) where P : class {
+        /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
+        /// <param name="subId">If given, only the subscriptions with this ID receives the message.</param>
+        protected async Task<IActionResult> Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subId) {
             try {
-                var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message).ConfigureAwait(false);
+                var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, subId).ConfigureAwait(false);
 
                 foreach (var sub in writeResult) {
                     _logger.LogInformation(
