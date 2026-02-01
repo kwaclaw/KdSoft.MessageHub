@@ -55,7 +55,7 @@ Console.WriteLine("Started");
 
 using HttpClient client = new();
 
-using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(baseUri, "subscribe/topic1/topic2"));
+using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(baseUri, "subscribe/sports/winter"));
 sseRequest.Headers.Accept.ParseAdd("text/event-stream");
 using var response = await client.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token);
 
@@ -69,7 +69,7 @@ while (!cts.IsCancellationRequested) {
 
     try {
         var message = new Message<string> { Payload = line };
-        using var postResponse = await client.PostAsync(new Uri(baseUri, "send/topic1/topic2"), JsonContent.Create(message), cts.Token);
+        using var postResponse = await client.PostAsync(new Uri(baseUri, "send/sports/winter"), JsonContent.Create(message), cts.Token);
         postResponse.EnsureSuccessStatusCode();
     }
     catch (Exception ex) {

@@ -231,7 +231,6 @@ export class MessageHubApi {
 
   async voidCall(requestMessage, recipient, post) {
     const args = {
-      //eventId: (this._correlationId += 1),
       correlation: {
         sender: this._options.getSubscriberId() || '',
         id: `${this._correlationId}`
@@ -249,7 +248,7 @@ export class MessageHubApi {
     const action = post ? postAction : sendAction;
     var callUrl = new URL(`${action}/${this._topic}`, this._url || window.location.origin);
     if (recipient) {
-      callUrl.searchParams.set('subId', recipient);
+      callUrl.searchParams.set('subscriberId', recipient);
     }
     const callPromise = fetch(callUrl, callOptions)
       .then((response) => {

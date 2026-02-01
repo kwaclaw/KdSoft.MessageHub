@@ -1,6 +1,6 @@
 ﻿import { MessageHubApi, ConnectorOptions } from './messageHubApi.js';
 
-const messageHubApi = new MessageHubApi(window.location.origin + '/Message/', 'topic1/topic2');
+const messageHubApi = new MessageHubApi(window.location.origin + '/Message/', 'sports/winter');
 messageHubApi.connect();
 
 const sendBtn = document.querySelector('.send-btn');

@@ -11,13 +11,13 @@ namespace KdSoft.MessageHub.WebDemo.Controllers
         }
 
         [HttpPost]
-        public IActionResult Post(string topic, [FromBody] Message<string> message, [FromQuery] bool exact, [FromQuery] string? subId) {
-            return Post<string>(topic, message, exact, subId);
+        public IActionResult Post(string topic, [FromBody] Message<string> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
+            return Post<string>(topic, message, exact, subscriberId);
         }
 
         [HttpPost]
-        public Task<IActionResult> Send(string topic, [FromBody] Message<string> message, [FromQuery] bool exact, [FromQuery] string? subId) {
-            return Send<string>(topic, message, exact, subId);
+        public Task<IActionResult> Send(string topic, [FromBody] Message<string> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
+            return Send<string>(topic, message, exact, subscriberId);
         }
     }
 }
