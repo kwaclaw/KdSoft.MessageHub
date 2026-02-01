@@ -1,5 +1,5 @@
 ﻿/* eslint-disable no-console */
-/* global palabra, strFormat, appendContainerHTML */
+/* global strFormat */
 
 const timeoutMs = 8000;
 const resolverMap = new Map();
@@ -13,7 +13,7 @@ function deferredPromise(callPromise, callKey) {
     id = setTimeout(() => {
       clearTimeout(id);
       resolverMap.delete(callKey);
-      reject(strFormat(window.globalStrings.Interop_TimedOutAfterMSecs, timeoutMs));
+      reject(strFormat(stringTimedOutAfterMSecs, timeoutMs));
     }, timeoutMs);
   };
   const deferred = new Promise(executor);
@@ -22,7 +22,7 @@ function deferredPromise(callPromise, callKey) {
       return deferred;
     } else {
       clearTimeout(id);
-      return Promise.reject(window.globalStrings.Interop_CouldNotContact);
+      return Promise.reject(stringCouldNotContact);
     }
   });
 }

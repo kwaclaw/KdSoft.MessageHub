@@ -4,7 +4,7 @@
     {
         public const string EventStreamHeaderValue = "text/event-stream";
         public const string TextWildCardHeaderValue = "text/*";
-        public const string ClientIdEvent = "##setSubscriberId";
+        public const string SubscriberIdEvent = "##setSubscriberId";
         public const string KeepAliveEvent = "##keepAlive";
         public const string CloseEvent = "##close";
         public const string TopicSeparator = "/";

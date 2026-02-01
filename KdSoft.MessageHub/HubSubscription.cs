@@ -126,7 +126,7 @@ namespace KdSoft.MessageHub
                     timeoutMSecs = $"data:{remainingMSecs}\n";
                 }
             }
-            string msg = $"event:{HubConstants.ClientIdEvent}\nid:-1\ndata:{SubscriberId}\n{timeoutMSecs}\n";
+            string msg = $"event:{HubConstants.SubscriberIdEvent}\nid:-1\ndata:{SubscriberId}\n{timeoutMSecs}\n";
 
             await response.WriteAsync(msg, cancelToken).ConfigureAwait(false);
             await response.Body.FlushAsync(cancelToken).ConfigureAwait(false);
