@@ -3,6 +3,11 @@
 
 const timeoutMs = 8000;
 const resolverMap = new Map();
+const subscribeAction = 'Subscribe';
+const sendAction = 'Send';
+const postAction = 'Post';
+const stringTimedOutAfterMSecs = window.globalStrings?.TimedOutAfterMSecs || `Timed out after ${0} milliseconds.`;
+const stringCouldNotContact = window.globalStrings?.CouldNotContact || `Could not make contact.`;
 
 //#region Responses and Promises
 
@@ -39,129 +44,123 @@ function handleResponse(eventName, data) {
 
 //#endregion
 
-// the workStationGuid may be null, indicating a non-local client, in which case the sseClientId received will be a GUID
-function _connect(workStationGuid, clientType) {
+let topicConnector = null;
+
+function _connect(url, topic, options) {
   const connectPromise = new Promise((resolve, reject) => {
-    console.log(`SmartClinicConnector Starting. ${clientType ? 'Local' : 'Remote'} connection.`);
+    console.log(`Topic connector starting: ${topic}`);
 
     let eventSource;
     try {
-      eventSource = new EventSource(
-        `/SmartClinic/GetEvents?wkstGuid=${workStationGuid}&clientType=${clientType}`,
-        { withCredentials: true }
-      );
+      var msgUrl = new URL(`${subscribeAction}/${topic}`, url || window.location.origin);
+      const subscriberId = options.getSubscriberId();
+      if (subscriberId)
+        msgUrl.searchParams.set('subscriberId', subscriberId);
+      eventSource = new EventSource(msgUrl, { withCredentials: true });
     } catch (error) {
       reject(error);
       return;
     }
 
     eventSource.onopen = () => {
-      console.log(`SmartClinicConnector Open. ${clientType ? 'Local' : 'Remote'} connection.`);
+      console.log(`Topic connector open. : ${topic}`);
     };
 
     eventSource.onerror = () => {
       isLocal = false;
-      console.log(`SmartClinicConnector Error. ${clientType ? 'Local' : 'Remote'} connection.`);
-      if (!window.desktopInteropDisabled) {
-        const event = new CustomEvent('mosaiq-error', {
-          bubbles: true,
-          composed: true,
-          detail: {}
-        });
-        window.dispatchEvent(event);
-      }
+      console.log(`Topic connector error: ${topic}`);
+      const event = new CustomEvent('topic-connector-error', {
+        bubbles: true,
+        composed: true,
+        detail: { topic: topic }
+      });
+      window.dispatchEvent(event);
     };
 
     function doClose() {
-      scConnector = null;
+      topicConnector = null;
       eventSource.close();
-      workStationClientId = null;
-      if (workStationClientIdTimer) {
-        window.clearTimeout(workStationClientIdTimer);
-        workStationClientIdTimer = null;
-      }
-      window.localStorage.removeItem(_workStationClientIdKey);
-
-      if (!window.desktopInteropDisabled) {
-        const event = new CustomEvent('mosaiq-closed', {
-          bubbles: true,
-          composed: true,
-          detail: {}
-        });
-        window.dispatchEvent(event);
-      }
+      const event = new CustomEvent('topic-connector-closed', {
+        bubbles: true,
+        composed: true,
+        detail: { topic: topic }
+      });
+      window.dispatchEvent(event);
     }
 
     eventSource.addEventListener('##close', () => {
       doClose();
-      console.log(`SmartClinicConnector Closed. ${clientType ? 'Local' : 'Remote'} connection.`);
+      console.log(`Topic connector closed: ${topic}`);
     });
 
-    // we will only wait timeoutMs milliseconds for getting the '##setClientId' message
+    // we will only wait timeoutMs milliseconds for getting the '##setSubscriberId' message
     const id = setTimeout(() => {
       window.clearTimeout(id);
-      reject(strFormat(window.globalStrings.Interop_TimedOutAfterMSecs, timeoutMs));
-      const event = new CustomEvent('mosaiq-error', {
+      reject(strFormat(stringTimedOutAfterMSecs, timeoutMs));
+      const event = new CustomEvent('topic-connector-error', {
         bubbles: true,
         composed: true,
-        detail: {}
+        detail: { topic: topic }
       });
       window.dispatchEvent(event);
     }, timeoutMs);
 
-    // the client id returned here is a GUID for remote clients (Mobile), and a short client id for local clients (SmartClinic Desktop);
     eventSource.addEventListener('##setSubscriberId', (event) => {
       window.clearTimeout(id);
 
       const msgParts = event.data.split('\n');
-      const smartClinicClientId = msgParts[0];
-      const clientIdTimeoutMSecs = msgParts[1] || 0;
+      const subscriberId = msgParts[0];
+      const subscriptionTimeoutMSecs = msgParts[1] || 0;
 
-      isLocal = !!clientType;
-      if (!isLocal) {
-        workStationClientId = null; // in the mobile case we actually received the work station GUID
-        // we are a remote (mobile) client, we remember our work station GUID for repeated connections
-        window.localStorage.setItem(_workStationGuidKey, smartClinicClientId);
-        if (!workStationClientIdTimer) {
-          workStationClientIdTimer = window.setTimeout(() => {
-            doClose();
-            console.log(`SmartClinicConnector Timed out. ${clientType ? 'Local' : 'Remote'} connection.`);
-          }, clientIdTimeoutMSecs);
-        }
-      } else {
-        const suffixIndex = smartClinicClientId.lastIndexOf(`-${clientType}`);
-        workStationClientId = smartClinicClientId.substring(0, suffixIndex);
+      options.setSubscriberId(subscriberId);
+
+      let subscriptionTimer;
+      if (!subscriptionTimer) {
+        subscriptionTimer = window.setTimeout(() => {
+          doClose();
+          console.log(`Topic connector timed out: ${topic}`);
+        }, subscriptionTimeoutMSecs);
       }
 
-      console.log(`Received SSE client id: ${smartClinicClientId} for ${clientType ? 'local' : 'remote'} client.`);
       resolve(eventSource);
 
-      if (!window.desktopInteropDisabled) {
-        const newEvent = new CustomEvent('mosaiq-connected', {
-          bubbles: true,
-          composed: true,
-          detail: {}
-        });
-        window.dispatchEvent(newEvent);
-      }
+      const newEvent = new CustomEvent('topic-connector-active', {
+        bubbles: true,
+        composed: true,
+        detail: { topic: topic }
+      });
+      window.dispatchEvent(newEvent);
 
-      console.log(`SmartClinicConnector Client Id ${smartClinicClientId}.`);
+      console.log(`Topic connector subscriber id: ${subscriberId}`);
     });
   });
 
   return connectPromise;
 }
 
-export class MessageHubApi {
-  constructor() {
-    this._correlationId = 0;
+export class ConnectorOptions {
+  constructor(storageKey) {
+    this.storageKey = storageKey || 'messageHubSubscriberId';
   }
 
-  static get WorkStationGuidKey() { return _workStationGuidKey; }
+  getSubscriberId() {
+    return globalThis.localStorage.getItem(this.storageKey) || null;
+  }
 
-  static get WorkStationClientIdKey() { return _workStationClientIdKey; }
+  setSubscriberId(subscriberId) {
+    globalThis.localStorage.setItem(this.storageKey, subscriberId);
+  }
+}
 
-  addSmartClinicConnectorEventListeners(conn) {
+export class MessageHubApi {
+  constructor(url, topic, options) {
+    this._correlationId = 0;
+    this._url = url;
+    this._topic = topic;
+    this._options = options || new ConnectorOptions();
+  }
+
+  addConnectorEventListeners(conn) {
     conn.addEventListener('GetPatientIdResponse', (e) => handleResponse('callGetPatientId', e.data));
     conn.addEventListener('GetPatientNameResponse', (e) => handleResponse('callGetPatientName', e.data));
     conn.addEventListener('ShowSynopsis', (e) => this.handleEvent('showSynopsis', e.data));
@@ -169,20 +168,18 @@ export class MessageHubApi {
   }
 
   async connect(reconnect) {
-    if (reconnect && scConnector) {
-      scConnector.close();
-      scConnector = null;
+    if (reconnect && topicConnector) {
+      topicConnector.close();
+      topicConnector = null;
     }
-    if (!scConnector) {
-      // get the GUID of this application instance
-      const workStationGuid = window.workStationGuid || window.localStorage.getItem(MosaiqApi.WorkStationGuidKey);
-      scConnector = await _connect(workStationGuid || '', window.clientType || '');
-      this.addSmartClinicConnectorEventListeners(scConnector);
+    if (!topicConnector) {
+      topicConnector = await _connect(this._url, this._topic, this._options);
+      this.addConnectorEventListeners(topicConnector);
     }
   }
 
   get isClosed() {
-    return scConnector == null || scConnector.readyState === EventSource.CLOSED;
+    return topicConnector == null || topicConnector.readyState === EventSource.CLOSED;
   }
 
   //#region Responses and Promises
@@ -232,33 +229,37 @@ export class MessageHubApi {
     return deferredPromise(messageFetch.postJson(`GetPatientName`, null, args, mqOptions), callKey);
   }
 
-  async voidCall(requestName, requestMessage, patientId = 0) {
-    const mqOptions = {
-      cache: 'no-store', // *default, no-cache, reload, force-cache, only-if-cached
-      credentials: 'same-origin'
-    };
+  async voidCall(requestMessage, recipient, post) {
     const args = {
-      eventId: (this._correlationId += 1),
-      recipient: this.mosaiqClientId,
+      //eventId: (this._correlationId += 1),
       correlation: {
-        sender: this.browserClientId,
-        id: this._correlationId
+        sender: this._options.getSubscriberId() || '',
+        id: `${this._correlationId}`
       },
-      payload: {
-        message: requestMessage || null,
-        patientId
-      }
+      payload: requestMessage || null,
+    };
+    const callOptions = {
+      method: 'POST',
+      cache: 'no-store', // *default, no-cache, reload, force-cache, only-if-cached
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(args)
     };
 
-    const mqPromise = messageFetch.postJson(requestName, null, args, mqOptions)
-      .then((success) => {
-        if (success)
-          Promise.resolve(true);
+    const action = post ? postAction : sendAction;
+    var callUrl = new URL(`${action}/${this._topic}`, this._url || window.location.origin);
+    if (recipient) {
+      callUrl.searchParams.set('subId', recipient);
+    }
+    const callPromise = fetch(callUrl, callOptions)
+      .then((response) => {
+        if (response.ok)
+          return Promise.resolve(true);
         else
-          Promise.reject(window.globalStrings.Interop_CouldNotContactMosaiq);
+          Promise.reject(stringCouldNotContact);
       });
 
-    await mqPromise;
+    await callPromise;
   }
 
   //#endregion
@@ -301,4 +302,4 @@ export class MessageHubApi {
 }
 
 // eslint-disable-next-line import/prefer-default-export
-export const messageHubApi = new MessageHubApi();
+//export const messageHubApi = new MessageHubApi();
