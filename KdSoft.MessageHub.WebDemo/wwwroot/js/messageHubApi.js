@@ -229,7 +229,7 @@ export class MessageHubApi {
     return deferredPromise(messageFetch.postJson(`GetPatientName`, null, args, mqOptions), callKey);
   }
 
-  async voidCall(requestMessage, recipient, post) {
+  async voidCall(subtopic, requestMessage, recipient, post) {
     const args = {
       correlation: {
         sender: this._options.getSubscriberId() || '',
@@ -246,7 +246,8 @@ export class MessageHubApi {
     };
 
     const action = post ? postAction : sendAction;
-    var callUrl = new URL(`${action}/${this._topic}`, this._url || window.location.origin);
+    const callTopic = subtopic ? `${this._topic}/${subtopic}` : this._topic;
+    var callUrl = new URL(`${action}/${callTopic}`, this._url || window.location.origin);
     if (recipient) {
       callUrl.searchParams.set('subscriberId', recipient);
     }

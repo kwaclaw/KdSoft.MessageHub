@@ -34,6 +34,10 @@ Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
                     _ => new Message<string> { Payload = "" }
                 };
                 return msg;
+            case "ski":
+                var skiMsg = JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
+                skiMsg?.Payload = "Received ski event: " + skiMsg.Payload;
+                return skiMsg;
             default:
                 return JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
         }

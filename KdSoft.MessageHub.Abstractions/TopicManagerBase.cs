@@ -95,16 +95,17 @@ namespace KdSoft.MessageHub.Abstractions
         /// and inherited subscriptions for a given topic path.</remarks>
         /// <param name="topicBits">An array of strings representing the segments of the topic path. Each element corresponds to a level in the
         /// topic hierarchy. Cannot be null.</param>
-        /// <returns>An enumerable collection of tuples, where each tuple contains a subscription and the corresponding topic
-        /// path as an array segment. Each subscription is paired with the topic segment at which it is registered.</returns>
+        /// <returns>An enumerable collection of tuples, where each tuple contains a subscription and the "over-matched" topic path
+        /// (child topics) as an array segment. These extra segements of the topic path can be used as event names for Server Sent Events.</returns>
         public IEnumerable<(S, ArraySegment<string>)> GetSubscriptions(string[] topicBits) {
             for (int i = 0; i < topicBits.Length; i++) {
                 var ancestorTopicBits = new ArraySegment<string>(topicBits, 0, i + 1);
                 var ancestorTopicNode = _topics.Find(ancestorTopicBits);
                 if (ancestorTopicNode?.Value is null)
                     continue;
+                var childTopicBits = new ArraySegment<string>(topicBits, i + 1, topicBits.Length - i - 1);
                 foreach (var subscription in GetSubscriptions(ancestorTopicNode.Value)) {
-                    yield return (subscription, ancestorTopicBits);
+                    yield return (subscription, childTopicBits);
                 }
                 continue;
             }
@@ -116,8 +117,8 @@ namespace KdSoft.MessageHub.Abstractions
         /// </summary>
         /// <param name="topicBits">The topic bits to match.</param>
         /// <param name="subscriberId">The subscriber ID to match.</param>
-        /// <returns>An enumerable collection of tuples, where each tuple contains a subscription and the corresponding topic
-        /// path as an array segment. Each subscription is paired with the topic segment at which it is registered.</returns>
+        /// <returns>An enumerable collection of tuples, where each tuple contains a subscription and the "over-matched" topic path
+        /// (child topics) as an array segment. These extra segements of the topic path can be used as event names for Server Sent Events.</returns>
         public IEnumerable<(S, ArraySegment<string>)> GetSubscriptions(string[] topicBits, string subscriberId) {
             for (int i = 0; i < topicBits.Length; i++) {
                 var ancestorTopicBits = new ArraySegment<string>(topicBits, 0, i + 1);
@@ -126,7 +127,8 @@ namespace KdSoft.MessageHub.Abstractions
                     continue;
                 var ancestorSubscription = GetSubscription(ancestorTopicNode.Value, subscriberId);
                 if (ancestorSubscription is not null) {
-                    yield return (ancestorSubscription, ancestorTopicBits);
+                    var childTopicBits = new ArraySegment<string>(topicBits, i + 1, topicBits.Length - i - 1);
+                    yield return (ancestorSubscription, childTopicBits);
                 }
             }
         }
@@ -146,13 +148,13 @@ namespace KdSoft.MessageHub.Abstractions
             var topicBits = GetKeybits(topic);
             if (subscriberId is null) {
                 return exact
-                    ? GetExactSubscriptions(topicBits).Select(s => (s, new ArraySegment<string>(topicBits)))
+                    ? GetExactSubscriptions(topicBits).Select(s => (s, ArraySegment<string>.Empty))
                     : GetSubscriptions(topicBits);
             }
             else if (exact) {
                 var subscription = GetExactSubscription(topicBits, subscriberId);
                 if (subscription is not null) {
-                    return [(subscription, new ArraySegment<string>(topicBits))];
+                    return [(subscription, ArraySegment<string>.Empty)];
                 }
                 return [];
             }

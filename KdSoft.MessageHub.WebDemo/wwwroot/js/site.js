@@ -5,5 +5,5 @@ messageHubApi.connect();
 
 const sendBtn = document.querySelector('.send-btn');
 sendBtn.addEventListener('click', async () => {
-  await messageHubApi.voidCall('Hello From the Web', 'XXs-wb6yGEy-faP7wo33XA');
+  await messageHubApi.voidCall('', 'Hello From the Web');
 });
