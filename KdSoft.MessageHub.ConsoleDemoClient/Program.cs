@@ -15,8 +15,12 @@ Console.CancelKeyPress += (sender, eventArgs) => {
     eventArgs.Cancel = true;
 };
 
-//string? subscriberId = null;
-//string? timeoutMs = null;
+string? subscriberId = null;
+string? timeoutMs = null;
+int messageId = 0;
+
+var baseUri = new Uri("https://localhost:7000/message/");
+using HttpClient client = new();
 
 Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
     try {
@@ -28,18 +32,19 @@ Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
                 return null;
             case "##setSubscriberId":
                 var eventData = Encoding.UTF8.GetString(bytes);
-                var msg = eventData?.Split('\n') switch {
-                    [var subscriberId] => new Message<string> { Payload = $"Subscriber Id: {subscriberId}" },
-                    [var subscriberId, var timeoutMs] => new Message<string> { Payload = $"Subscriber Id: {subscriberId}\nTimeout: {timeoutMs}" },
-                    _ => new Message<string> { Payload = "" }
+                (subscriberId, timeoutMs) = eventData?.Split('\n') switch {
+                    [var subId] => (subId, null),
+                    [var subId, var toMs] => (subId, toMs),
+                    _ => (null, null)
                 };
-                return msg;
-            case "ski":
-                var skiMsg = JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
-                skiMsg?.Payload = "Received ski event: " + skiMsg.Payload;
-                return skiMsg;
+                Console.WriteLine($"Subscriber Id: {subscriberId}\nTimeout: {timeoutMs}");
+                return null;
             default:
-                return JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
+                var defaultMsg = JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
+                if (defaultMsg is null) {
+                    Console.WriteLine($"{eventType} event is empty");
+                }
+                return defaultMsg;
         }
     }
     catch (JsonException) {
@@ -49,15 +54,49 @@ Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
 
 async Task ReadEvents(Stream stream) {
     await foreach (SseItem<Message<string>?> item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cts.Token)) {
+        switch (item.EventType) {
+            case "ski":
+                var skiMsg = item.Data;
+                if (skiMsg is null) {
+                    Console.WriteLine("Ski event is empty");
+                }
+                else {
+                    skiMsg.Payload = "Received ski event: " + skiMsg.Payload;
+                }
+                break;
+            case "book":
+                var bookMsg = item.Data;
+                if (bookMsg is null) {
+                    Console.WriteLine("Book event is empty");
+                }
+                else {
+                    Console.WriteLine("Received book event: " + bookMsg.Payload);
+                }
+                if (!string.IsNullOrEmpty(bookMsg?.Correlation?.Id)) {
+                    try {
+                        var bookingNo = "461671";
+                        var message = new Message<string> {
+                            Correlation = new Correlation { Sender = subscriberId!, Id = bookMsg.Correlation.Id },
+                            Payload = $"Booking No: {bookingNo}"
+                        };
+                        var receiver = bookMsg.Correlation.Sender;
+                        var responseUri = new Uri(baseUri, $"send/sports/winter/book?subscriberId={receiver}");
+                        using var postResponse = await client.PostAsync(responseUri, JsonContent.Create(message), cts.Token);
+                        postResponse.EnsureSuccessStatusCode();
+                    }
+                    catch (Exception ex) {
+                        Console.WriteLine(ex);
+                    }
+                }
+                break;
+            default:
+                break;
+        }
         Console.WriteLine(item.Data?.Payload ?? "<none>");
     }
 }
 
-var baseUri = new Uri("https://localhost:7000/message/");
-
 Console.WriteLine("Started");
-
-using HttpClient client = new();
 
 using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(baseUri, "subscribe/sports/winter"));
 sseRequest.Headers.Accept.ParseAdd("text/event-stream");
@@ -72,7 +111,10 @@ while (!cts.IsCancellationRequested) {
         break;
 
     try {
-        var message = new Message<string> { Payload = line };
+        var message = new Message<string> {
+            Correlation = new Correlation { Sender = subscriberId!, Id = (messageId++).ToString() },
+            Payload = line
+        };
         using var postResponse = await client.PostAsync(new Uri(baseUri, "send/sports/winter"), JsonContent.Create(message), cts.Token);
         postResponse.EnsureSuccessStatusCode();
     }
