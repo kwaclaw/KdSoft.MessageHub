@@ -190,6 +190,7 @@ namespace KdSoft.MessageHub.Abstractions
         /// <param name="topic">The topic to send the message to.</param>
         /// <param name="subscriberId">If provided, only the subscriptions with the given subscriber ID will receive the message.</param>
         /// <remarks>
+        /// The message will not be sent back to the sender, if the sender is known via the message correlation sender ID.
         /// If <paramref name="exact"/> is false (default), then this means that if a message is sent to a topic, only
         /// subscriptions that are listening to that topic or an ancestor topic, but not any sub-topics, will receive the message.
         /// Example:
@@ -203,7 +204,11 @@ namespace KdSoft.MessageHub.Abstractions
         /// </remarks>
         public List<(S, bool)> TryWriteMessage<P>(string topic, Message<P> msg, bool exact = false, string? subscriberId = null) {
             var result = new List<(S, bool)>();
+            var sender = msg.Correlation?.Sender;
             foreach (var (subscription, topicBits) in GetSubscriptions(topic, exact, subscriberId)) {
+                // do not send the message back to the sender
+                if (subscription.SubscriberId == sender)
+                    continue;
                 var written = subscription.TryWriteMessage(_subscriptionManager.TopicMessage(topicBits, msg));
                 result.Add((subscription, written));
             }
@@ -214,7 +219,11 @@ namespace KdSoft.MessageHub.Abstractions
         public async Task<List<S>> WriteMessageAsync<P>(string topic, Message<P> msg, bool exact = false, string? subscriberId = null) {
             List<Task>? taskList = null;
             var result = new List<S>();
+            var sender = msg.Correlation?.Sender;
             foreach (var (subscription, topicBits) in GetSubscriptions(topic, exact, subscriberId)) {
+                // do not send the message back to the sender
+                if (subscription.SubscriberId == sender)
+                    continue;
                 var valueTask = subscription.WriteMessageAsync(_subscriptionManager.TopicMessage<P>(topicBits, msg));
                 result.Add(subscription);
                 if (!valueTask.IsCompleted) {
