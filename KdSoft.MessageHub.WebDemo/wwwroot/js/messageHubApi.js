@@ -33,20 +33,17 @@ function deferredPromise(callPromise, callKey) {
   });
 }
 
-function handleResponse(eventName, data) {
-  const msg = JSON.parse(data);
-  const callKey = `${eventName}:${msg.correlation.id}`;
+function handleResponse(callKey, msg) {
   const resolve = resolverMap.get(callKey);
   if (resolve) {
     resolverMap.delete(callKey);
     resolve(msg.payload);
+    return true;
   }
+  return false;
 }
 
 //#endregion
-
-let topicConnector = null;
-
 function _connect(url, topic, options) {
   const connectPromise = new Promise((resolve, reject) => {
     console.log(`Topic connector starting: ${topic}`);
@@ -78,7 +75,6 @@ function _connect(url, topic, options) {
     };
 
     function doClose() {
-      topicConnector = null;
       eventSource.close();
       const event = new CustomEvent('topic-connector-closed', {
         bubbles: true,
@@ -138,6 +134,31 @@ function _connect(url, topic, options) {
   return connectPromise;
 }
 
+async function makeCall(instance, subtopic, requestMessage, recipient, correlationId, post) {
+  const args = {
+    correlation: {
+      sender: instance._options.getSubscriberId() || '',
+      id: `${correlationId}`
+    },
+    payload: requestMessage || null,
+  };
+  const callOptions = {
+    method: 'POST',
+    cache: 'no-store', // *default, no-cache, reload, force-cache, only-if-cached
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args)
+  };
+
+  const action = post ? postAction : sendAction;
+  const callTopic = subtopic ? `${instance._topic}/${subtopic}` : instance._topic;
+  var callUrl = new URL(`${action}/${callTopic}`, instance._url || window.location.origin);
+  if (recipient) {
+    callUrl.searchParams.set('subscriberId', recipient);
+  }
+  return fetch(callUrl, callOptions);
+}
+
 export class ConnectorOptions {
   constructor(storageKey) {
     this.storageKey = storageKey || 'messageHubSubscriberId';
@@ -158,19 +179,17 @@ export class MessageHubApi {
     this._url = url;
     this._topic = topic;
     this._options = options || new ConnectorOptions();
-  }
-
-  addConnectorEventListeners(conn) {
+    this._topicConnector = null;
   }
 
   async connect(reconnect) {
-    if (reconnect && topicConnector) {
-      topicConnector.close();
-      topicConnector = null;
+    if (reconnect && this._topicConnector) {
+      this._topicConnector.close();
+      this._topicConnector = null;
     }
-    if (!topicConnector) {
-      topicConnector = await _connect(this._url, this._topic, this._options);
-      this.addConnectorEventListeners(topicConnector);
+    if (!this._topicConnector) {
+      this._topicConnector = await _connect(this._url, this._topic, this._options);
+      this._topicConnector.onmessage = (e) => this.handleEvent(e.type, e.data)
     }
   }
 
@@ -181,73 +200,38 @@ export class MessageHubApi {
   //#region Responses and Promises
 
   handleEvent(eventName, data) {
-    const args = JSON.parse(data);
-    this[eventName](args);
+    try {
+      const msg = JSON.parse(data);
+      let isResponse = false;
+      if (msg && msg.correlation?.id) {
+        const callKey = `${eventName}:${msg.correlation.id}`;
+        if (handleResponse(callKey, msg)) {
+          isResponse = true;
+        } else if (msg.correlation.sender == this._options.getSubscriberId()) {
+          console.log(`Message to self`);
+        } else {
+          console.log(`Not a response '${eventName}':${msg.correlation.id}`);
+        }
+      }
+      if (isResponse) {
+        return;
+      }
+      const func = this[eventName];
+      if (func != null) {
+        func.call(this, msg);
+      }
+    } catch (error) {
+      console.error(`Error handling event '${eventName}':`, error);
+    }
   }
 
   //#endregion
 
   //#region Outgoing SSE Requests
 
-  async callGetPatientId(forDesktop) {
-    const mqOptions = {
-      cache: 'no-store', // *default, no-cache, reload, force-cache, only-if-cached
-      credentials: 'same-origin'
-    };
-    const args = {
-      eventId: (this._correlationId += 1),
-      recipient: forDesktop ? this.smartClinicClientId : this.mosaiqClientId,
-      correlation: {
-        sender: this.browserClientId,
-        id: this._correlationId
-      }
-    };
-    const callKey = `callGetPatientId:${args.correlation.id}`;
-
-    return deferredPromise(messageFetch.postJson(`GetPatientId`, null, args, mqOptions), callKey);
-  }
-
-  async callGetPatientName() {
-    const mqOptions = {
-      cache: 'no-store', // *default, no-cache, reload, force-cache, only-if-cached
-      credentials: 'same-origin'
-    };
-    const args = {
-      eventId: (this._correlationId += 1),
-      recipient: this.mosaiqClientId,
-      correlation: {
-        sender: this.browserClientId,
-        id: this._correlationId
-      }
-    };
-    const callKey = `callGetPatientName:${args.correlation.id}`;
-
-    return deferredPromise(messageFetch.postJson(`GetPatientName`, null, args, mqOptions), callKey);
-  }
-
-  async voidCall(subtopic, requestMessage, recipient, post) {
-    const args = {
-      correlation: {
-        sender: this._options.getSubscriberId() || '',
-        id: `${this._correlationId}`
-      },
-      payload: requestMessage || null,
-    };
-    const callOptions = {
-      method: 'POST',
-      cache: 'no-store', // *default, no-cache, reload, force-cache, only-if-cached
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(args)
-    };
-
-    const action = post ? postAction : sendAction;
-    const callTopic = subtopic ? `${this._topic}/${subtopic}` : this._topic;
-    var callUrl = new URL(`${action}/${callTopic}`, this._url || window.location.origin);
-    if (recipient) {
-      callUrl.searchParams.set('subscriberId', recipient);
-    }
-    const callPromise = fetch(callUrl, callOptions)
+  voidCall(subtopic, requestMessage, recipient, post) {
+    const correlationId = this._correlationId += 1;
+    const callPromise = makeCall(this, subtopic, requestMessage, recipient, correlationId, post)
       .then((response) => {
         if (response.ok)
           return Promise.resolve(true);
@@ -255,13 +239,35 @@ export class MessageHubApi {
           Promise.reject(stringCouldNotContact);
       });
 
-    await callPromise;
+    return callPromise;
+  }
+
+  async returnCall(subtopic, requestMessage, recipient, post) {
+    const correlationId = this._correlationId += 1;
+    const handler = (e) => this.handleEvent(e.type, e.data);
+    this._topicConnector.addEventListener(subtopic, handler);
+    try {
+      const callPromise = makeCall(this, subtopic, requestMessage, recipient, correlationId, post);
+      const callKey = `${subtopic}:${correlationId}`;
+      const result = await deferredPromise(callPromise, callKey);
+      return result;
+    } finally {
+      this._topicConnector.removeEventListener(subtopic, handler);
+    }
   }
 
   //#endregion
 
   //#region Incoming Requests
 
+  message(msg) {
+    console.log(JSON.stringify(msg));
+    const event = new CustomEvent('topic-message', {
+      bubbles: true,
+      composed: true,
+      detail: { topic: this._topic, message: msg }
+    });
+    window.dispatchEvent(event);
   }
 
   //#endregion
