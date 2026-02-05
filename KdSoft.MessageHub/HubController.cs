@@ -142,9 +142,6 @@ namespace KdSoft.MessageHub
         //TODO add CallClientAsync(Request<T> request, [CallerMemberName] string eventName = nameof(T))
         //     Hub/Server makes RPC call to SSE client
 
-        //TODO add CallPeerAsync(Request<T> request, [CallerMemberName] string eventName = nameof(T))
-        //     SSE Client makes RPC call to another SSE client
-
         #endregion
     }
 }

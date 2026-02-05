@@ -4,6 +4,11 @@
 
 window.uft8Decoder = window.uft8Decoder || new TextDecoder();
 
+// works like string.Format() in C#
+export function strFormat(stringToFormat, ...tokens) {
+  return stringToFormat.replace(/{(\d+)}/g, (match, number) => (typeof tokens[number] != 'undefined' ? tokens[number] : match));
+}
+
 export function b64DecodeUnicode(base64) {
   const binStr = window.atob(base64);
   const binView = new Uint8Array(binStr.length);

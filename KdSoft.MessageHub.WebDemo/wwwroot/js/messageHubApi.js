@@ -1,12 +1,13 @@
 ﻿/* eslint-disable no-console */
-/* global strFormat */
+
+import { strFormat } from './utils.js';
 
 const timeoutMs = 8000;
 const resolverMap = new Map();
 const subscribeAction = 'Subscribe';
 const sendAction = 'Send';
 const postAction = 'Post';
-const stringTimedOutAfterMSecs = window.globalStrings?.TimedOutAfterMSecs || `Timed out after ${0} milliseconds.`;
+const stringTimedOutAfterMSecs = window.globalStrings?.TimedOutAfterMSecs || `Timed out after {0} milliseconds.`;
 const stringCouldNotContact = window.globalStrings?.CouldNotContact || `Could not make contact.`;
 
 //#region Responses and Promises
@@ -22,8 +23,8 @@ function deferredPromise(callPromise, callKey) {
     }, timeoutMs);
   };
   const deferred = new Promise(executor);
-  return callPromise.then((success) => {
-    if (success) {
+  return callPromise.then((response) => {
+    if (response.ok) {
       return deferred;
     } else {
       clearTimeout(id);
@@ -67,7 +68,6 @@ function _connect(url, topic, options) {
     };
 
     eventSource.onerror = () => {
-      isLocal = false;
       console.log(`Topic connector error: ${topic}`);
       const event = new CustomEvent('topic-connector-error', {
         bubbles: true,
@@ -161,10 +161,6 @@ export class MessageHubApi {
   }
 
   addConnectorEventListeners(conn) {
-    conn.addEventListener('GetPatientIdResponse', (e) => handleResponse('callGetPatientId', e.data));
-    conn.addEventListener('GetPatientNameResponse', (e) => handleResponse('callGetPatientName', e.data));
-    conn.addEventListener('ShowSynopsis', (e) => this.handleEvent('showSynopsis', e.data));
-    conn.addEventListener('GetPatientId', (e) => this.handleEvent('getPatientId', e.data));
   }
 
   async connect(reconnect) {
@@ -266,36 +262,6 @@ export class MessageHubApi {
 
   //#region Incoming Requests
 
-  // response message for incoming call
-  _getPatientIdResponse(patientId, recipientId, correlationId) {
-    const mqOptions = {
-      cache: 'no-store', // *default, no-cache, reload, force-cache, only-if-cached
-      credentials: 'same-origin'
-    };
-    const args = {
-      eventId: (this._correlationId += 1),
-      recipient: recipientId,
-      correlation: {
-        sender: this.browserClientId,
-        id: correlationId
-      },
-      payload: {
-        patientId
-      }
-    };
-
-    // we check this way, because the SmartClinic recipient id could be a GUID
-    return messageFetch.postJson('getPatientIdResponse', null, args, mqOptions)
-      .then((success) => (
-        success ? Promise.resolve(true) : Promise.reject(window.globalStrings.Interop_CouldNotContactMosaiq)
-      ));
-  }
-
-  getPatientId(args) {
-    const patientId = window.sessionInfo.patientId;
-    const recipientId = args.correlation.sender;
-    const correlationId = args.correlation.id;
-    return this._getPatientIdResponse(patientId, recipientId, correlationId);
   }
 
   //#endregion
