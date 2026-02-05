@@ -1,9 +1,29 @@
 ﻿import { MessageHubApi, ConnectorOptions } from './messageHubApi.js';
 
-const messageHubApi = new MessageHubApi(window.location.origin + '/Message/', 'sports/winter');
+const messageHubApi = new MessageHubApi(window.location.origin + '/Message/', 'sports/winter/');
 messageHubApi.connect();
 
-const sendBtn = document.querySelector('.send-btn');
-sendBtn.addEventListener('click', async () => {
-  await messageHubApi.voidCall('', 'Hello From the Web');
+const voidBtn = document.getElementById('oneway');
+voidBtn.addEventListener('click', async () => {
+  try {
+    await messageHubApi.voidCall('', 'Hello From the Web');
+  } catch (err) {
+    console.error(err);
+  }
+});
+
+const returnBtn = document.getElementById('twoway');
+returnBtn.addEventListener('click', async () => {
+  try {
+    const result = await messageHubApi.returnCall('book', 'Book a ticket');
+    const span = document.getElementById('response');
+    span.append(`book: ${result}\n`);
+  } catch (err) {
+    console.error(err);
+  }
+});
+
+window.addEventListener('topic-message', (e) => {
+  const span = document.getElementById('response');
+  span.append(`${e.detail.topic}: ${e.detail.message.payload}\n`);
 });
