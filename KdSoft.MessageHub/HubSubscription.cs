@@ -77,7 +77,7 @@ namespace KdSoft.MessageHub
                     }
                 }
 
-                _logger.LogInformation("Pushed Server Sent Event: {event}:{id} -> {SSEClientId}", WebUtility.UrlEncode(sse.Event), WebUtility.UrlEncode(sse.Id ?? ""), WebUtility.UrlEncode(SubscriberId));
+                _logger.LogInformation("Pushed Server Sent Event: {event}:{id} -> {SubscriberId}", WebUtility.UrlEncode(sse.Event), WebUtility.UrlEncode(sse.Id ?? ""), WebUtility.UrlEncode(SubscriberId));
             }
 
             foreach (var connection in clientConnections) {
@@ -106,11 +106,10 @@ namespace KdSoft.MessageHub
             response.ContentType = HubConstants.EventStreamHeaderValue;
             response.Headers[HeaderNames.CacheControl] = "no-cache";
             response.Headers[HeaderNames.Pragma] = "no-cache";
-            //response.Headers[HeaderNames.Connection] = "keep-alive";
+            //response.Headers[HeaderNames.Connection] = "keep-alive"; -- prohibited header in HTTP/2
             response.Headers[HeaderNames.ContentEncoding] = "identity";
 
             // Make sure we disable all response buffering for SSE
-            //Microsoft.AspNetCore.Http.Features.IHttpResponseFeature.
             var responseBodyFeature = response.HttpContext.Features.Get<IHttpResponseBodyFeature>();
             responseBodyFeature?.DisableBuffering();
 
@@ -118,11 +117,11 @@ namespace KdSoft.MessageHub
             // before starting the WaitToReadAsync() loop
 
             var timeoutMSecs = "";
-            if (_inactivityPeriod > TimeSpan.Zero) {
+            if (_inactivityPeriod > TimeSpan.Zero && IsAbsoluteTimeout) {
                 var queueAgeMSecs = Environment.TickCount - TimeStamp;
                 var remainingMSecs = (int)_inactivityPeriod.TotalMilliseconds - queueAgeMSecs;
                 // don't bother if only a small time is remaining
-                if (remainingMSecs > 1000) {
+                if (remainingMSecs > 500) {
                     timeoutMSecs = $"data:{remainingMSecs}\n";
                 }
             }

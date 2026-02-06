@@ -106,17 +106,10 @@ function _connect(url, topic, options) {
 
       const msgParts = event.data.split('\n');
       const subscriberId = msgParts[0];
+      // mostly for informational purposes
       const subscriptionTimeoutMSecs = msgParts[1] || 0;
 
       options.setSubscriberId(subscriberId);
-
-      let subscriptionTimer;
-      if (!subscriptionTimer) {
-        subscriptionTimer = window.setTimeout(() => {
-          doClose();
-          console.log(`Topic connector timed out: ${topic}`);
-        }, subscriptionTimeoutMSecs);
-      }
 
       resolve(eventSource);
 
