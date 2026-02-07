@@ -112,11 +112,19 @@ while (!cts.IsCancellationRequested) {
 
     try {
         var message = new Message<string> {
-            Correlation = new Correlation { Sender = subscriberId!, Id = (messageId++).ToString() },
+            Correlation = new Correlation { Sender = subscriberId!, Id = $"{subscriberId}:{messageId++}" },
             Payload = line
         };
-        using var postResponse = await client.PostAsync(new Uri(baseUri, "send/sports/winter"), JsonContent.Create(message), cts.Token);
-        postResponse.EnsureSuccessStatusCode();
+        //TODO wrap this in a helper class that manages correlation ids and response handling
+        if (line.StartsWith("?")) {
+            using var postResponse = await client.PostAsync(new Uri(baseUri, "send/sports/winter/question"), JsonContent.Create(message), cts.Token);
+            postResponse.EnsureSuccessStatusCode();
+            var callResponse = await postResponse.Content.ReadAsStringAsync(cts.Token);
+        }
+        else {
+            using var postResponse = await client.PostAsync(new Uri(baseUri, "send/sports/winter/"), JsonContent.Create(message), cts.Token);
+            postResponse.EnsureSuccessStatusCode();
+        }
     }
     catch (Exception ex) {
         Console.WriteLine(ex);

@@ -1,7 +1,7 @@
 ﻿import { MessageHubApi, ConnectorOptions } from './messageHubApi.js';
 
 const messageHubApi = new MessageHubApi(window.location.origin + '/Message/', 'sports/winter/');
-messageHubApi.connect();
+await messageHubApi.connect();
 
 const voidBtn = document.getElementById('oneway');
 voidBtn.addEventListener('click', async () => {
@@ -25,5 +25,11 @@ returnBtn.addEventListener('click', async () => {
 
 window.addEventListener('topic-message', (e) => {
   const span = document.getElementById('response');
-  span.append(`${e.detail.topic}: ${e.detail.message.payload}\n`);
+  span.append(`${e.detail.topic}: ${e.detail.message}\n`);
 });
+
+function reply(payload) {
+  return `Answer to ${payload}`;
+}
+
+messageHubApi.registerApi('question', reply);
