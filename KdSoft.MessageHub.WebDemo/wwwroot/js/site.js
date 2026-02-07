@@ -6,7 +6,7 @@ await messageHubApi.connect();
 const voidBtn = document.getElementById('oneway');
 voidBtn.addEventListener('click', async () => {
   try {
-    await messageHubApi.voidCall('', 'Hello From the Web');
+    await messageHubApi.voidCall('', { One: 'Hello From the Web', Two: 'Haha' });
   } catch (err) {
     console.error(err);
   }
@@ -16,8 +16,9 @@ const returnBtn = document.getElementById('twoway');
 returnBtn.addEventListener('click', async () => {
   try {
     const result = await messageHubApi.returnCall('book', 'Book a ticket');
+    const resultJson = JSON.stringify(result);
     const span = document.getElementById('response');
-    span.append(`book: ${result}\n`);
+    span.append(`book: ${resultJson}\n`);
   } catch (err) {
     console.error(err);
   }

@@ -22,7 +22,7 @@ int messageId = 0;
 var baseUri = new Uri("https://localhost:7000/message/");
 using HttpClient client = new();
 
-Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
+Message<dynamic>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
     try {
         switch (eventType) {
             case "##keepAlive":
@@ -40,7 +40,7 @@ Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
                 Console.WriteLine($"Subscriber Id: {subscriberId}\nTimeout: {timeoutMs}");
                 return null;
             default:
-                var defaultMsg = JsonSerializer.Deserialize<Message<string>>(bytes, jsonOptions);
+                var defaultMsg = JsonSerializer.Deserialize<Message<dynamic>>(bytes, jsonOptions);
                 if (defaultMsg is null) {
                     Console.WriteLine($"{eventType} event is empty");
                 }
@@ -48,12 +48,12 @@ Message<string>? ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
         }
     }
     catch (JsonException) {
-        return new Message<string> { Payload = $"<invalid JSON: {Encoding.UTF8.GetString(bytes)}>" };
+        return new Message<dynamic> { Payload = $"<invalid JSON: {Encoding.UTF8.GetString(bytes)}>" };
     }
 }
 
 async Task ReadEvents(Stream stream) {
-    await foreach (SseItem<Message<string>?> item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cts.Token)) {
+    await foreach (SseItem<Message<dynamic>?> item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cts.Token)) {
         switch (item.EventType) {
             case "ski":
                 var skiMsg = item.Data;
@@ -75,9 +75,9 @@ async Task ReadEvents(Stream stream) {
                 if (!string.IsNullOrEmpty(bookMsg?.Correlation?.Id)) {
                     try {
                         var bookingNo = "461671";
-                        var message = new Message<string> {
+                        var message = new Message<object> {
                             Correlation = new Correlation { Sender = subscriberId!, Id = bookMsg.Correlation.Id },
-                            Payload = $"Booking No: {bookingNo}"
+                            Payload = new { Kind = "Lift Ticket", No = bookingNo }
                         };
                         var receiver = bookMsg.Correlation.Sender;
                         var responseUri = new Uri(baseUri, $"send/sports/winter/book?subscriberId={receiver}");
