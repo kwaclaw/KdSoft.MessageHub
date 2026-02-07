@@ -1,6 +1,4 @@
-﻿/* eslint-disable no-console */
-
-import { strFormat } from './utils.js';
+﻿import { strFormat } from './utils.js';
 
 const _timeoutMs = 8000;
 const _subscribeAction = 'Subscribe';
@@ -26,7 +24,7 @@ function _deferredPromise(instance, callPromise, callKey) {
     }, _timeoutMs);
   };
   const deferred = new Promise(executor);
-  return callPromise.then((response) => {
+  return callPromise.then(response => {
     if (response.ok) {
       return deferred;
     } else {
@@ -36,12 +34,12 @@ function _deferredPromise(instance, callPromise, callKey) {
   });
 }
 
-function _handleResponse(instance, callKey, msg) {
+function _handleResponse(instance, callKey, payload) {
   const resolverMap = _resolverMap.get(instance);
   const resolve = resolverMap.get(callKey);
   if (resolve) {
     resolverMap.delete(callKey);
-    resolve(msg.payload);
+    resolve(payload);
     return true;
   }
   return false;
@@ -106,7 +104,7 @@ function _connect(url, topic, options) {
       window.dispatchEvent(event);
     }, _timeoutMs);
 
-    eventSource.addEventListener('##setSubscriberId', (event) => {
+    eventSource.addEventListener('##setSubscriberId', event => {
       window.clearTimeout(id);
 
       const msgParts = event.data.split('\n');
@@ -171,7 +169,7 @@ export class ConnectorOptions {
   }
 }
 
-export class MessageHubApi {
+export class MessageHubClient {
   #correlationId;
   #url;
   #topic;
@@ -195,7 +193,7 @@ export class MessageHubApi {
     }
     if (!this.#topicConnector) {
       this.#topicConnector = await _connect(this.#url, this.#topic, this.#options);
-      this.#topicConnector.onmessage = (e) => this.#handleRequestEvent(e, this.message.bind(this));
+      this.#topicConnector.onmessage = e => this.#handleRequestEvent(e, this.message.bind(this));
     }
   }
 
@@ -221,17 +219,17 @@ export class MessageHubApi {
     try {
       const msg = JSON.parse(event.data);
       const correlationId = msg?.correlation?.id || null;
-      const recipient = msg?.correlation?.recipient || null;
-      if (correlationId ^ recipient) {
-        console.error(`Invalid response correlation data for '${event.type}':`, correlationId, recipient);
+      const sender = msg?.correlation?.sender || null;
+      if (correlationId ^ sender) {
+        console.error(`Invalid response correlation data for '${event.type}':`, correlationId, sender);
         return;
       }
 
-      if (correlationId) {
+      if (correlationId) {  // this tells us msg is not null and correlation is not null
         const callKey = `${event.type}:${correlationId}`;
-        if (!_handleResponse(this, callKey, msg)) {
+        if (!_handleResponse(this, callKey, msg.payload)) {
           console.log(`Not a response '${event.type}':${correlationId}`);
-        } else if (msg.correlation.sender == this.subscriberId) {
+        } else if (msg.correlation.sender === this.subscriberId) {
           console.log(`Message to self`);
         }
       }
@@ -254,19 +252,18 @@ export class MessageHubApi {
       try {
         result = await method(msg?.payload);
       } catch (error) {
-        console.error(`Error executing request method '${event.type}'. Must not throw exceptions.`, msg?.payload);
+        console.error(`Error executing request method '${event.type}' must not throw exceptions.`, error);
         return;
       }
 
-      // check if the caller expects a return message/confirmation
+      // check if the caller expects a return message/confirmation, we assume this is the case when a non-empty correlation id is set
       if (correlationId) {
-        // create response from result
         const callPromise = _makeCall(this, event.type, result, sender, correlationId)
-          .then((response) => {
+          .then(response => {
             if (!response.ok)
               console.error(`Error handling request event '${event.type}':`, _stringCouldNotContact);
           })
-          .catch((error) => {
+          .catch(error => {
             console.error(`Error handling request event '${event.type}':`, error);
           });
       }
@@ -282,7 +279,7 @@ export class MessageHubApi {
   voidCall(subtopic, requestMessage, recipient, post) {
     const correlationId = `${this.subscriberId}:${this.#correlationId += 1}`;
     const callPromise = _makeCall(this, subtopic, requestMessage, recipient, correlationId, post)
-      .then((response) => {
+      .then(response => {
         if (response.ok)
           return Promise.resolve(true);
         else
@@ -294,7 +291,7 @@ export class MessageHubApi {
 
   async returnCall(subtopic, requestMessage, recipient, post) {
     const correlationId = `${this.subscriberId}:${this.#correlationId += 1}`;
-    const handler = (e) => this.#handleResponseEvent(e);
+    const handler = e => this.#handleResponseEvent(e);
     this.#topicConnector.addEventListener(subtopic, handler);
     try {
       const callPromise = _makeCall(this, subtopic, requestMessage, recipient, correlationId, post);
@@ -325,7 +322,7 @@ export class MessageHubApi {
   // It is the caller's responsibility to understand from the result if an error occurred.
   registerApi(methodName, method) {
     const apiEventHandlers = _apiEventHandlers.get(this);
-    const handler = (e) => this.#handleRequestEvent(e, method);
+    const handler = e => this.#handleRequestEvent(e, method);
     apiEventHandlers.set(methodName, handler);
     this.#topicConnector.addEventListener(methodName, handler);
   }
@@ -340,6 +337,3 @@ export class MessageHubApi {
 
   //#endregion
 }
-
-// eslint-disable-next-line import/prefer-default-export
-//export const messageHubApi = new MessageHubApi();
