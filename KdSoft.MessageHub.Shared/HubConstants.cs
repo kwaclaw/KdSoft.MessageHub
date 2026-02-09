@@ -1,4 +1,4 @@
-﻿namespace KdSoft.MessageHub
+﻿namespace KdSoft.MessageHub.Shared
 {
     public static class HubConstants
     {
