@@ -1,0 +1,274 @@
+﻿using System.Collections.Concurrent;
+using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
+using System.Text;
+using System.Text.Json;
+using KdSoft.MessageHub.Shared;
+using Microsoft.Extensions.Logging;
+
+namespace KdSoft.MessageHub
+{
+    public class MessageHubClient<P>
+    {
+        public const string DefaultHttpClientName = "MessageHubClient";
+
+        readonly Uri _baseUrl;
+        readonly string _topic;
+        readonly HubClientOptions _options;
+        readonly HttpClient? _httpClient;
+        readonly IHttpClientFactory _httpFactory;
+        readonly ILogger<MessageHubClient<P>> _logger;
+        readonly ConcurrentDictionary<string, Action<P?>> _resolverMap = new();
+        readonly ConcurrentDictionary<string, Func<P?, CancellationToken, Task<object>>> _requestHandlerMap = new();
+        readonly Lock _syncObj = new();
+
+        Task? _eventTask;
+        CancellationTokenSource? _cts;
+        int _correlationId = 0;
+
+        public string HttpClientName { get; }
+
+        public MessageHubClient(
+            Uri baseUrl,
+            string topic,
+            HubClientOptions options,
+            IHttpClientFactory httpFactory,
+            ILogger<MessageHubClient<P>> logger,
+            string httpClientName = DefaultHttpClientName
+        ) {
+            this._baseUrl = baseUrl;
+            this._topic = topic.Trim('/');
+            this._options = options;
+            this._httpFactory = httpFactory;
+            this._logger = logger;
+            this.HttpClientName = httpClientName;
+        }
+
+        enum HubEventType
+        {
+            Default,
+            KeepAlive,
+            Close,
+            SubscriberId,
+            Error
+        }
+
+        record struct ParsedEvent(HubEventType EventType, Message<P>? Message = null, string? SubscriberId = null, int? TimeoutMs = null, string? RawMessage = null);
+
+        ParsedEvent ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
+            try {
+                switch (eventType) {
+                    case HubConstants.KeepAliveEvent:
+                        return new ParsedEvent(HubEventType.KeepAlive);
+                    case HubConstants.CloseEvent:
+                        return new ParsedEvent(HubEventType.Close);
+                    case HubConstants.SubscriberIdEvent:
+                        var eventData = Encoding.UTF8.GetString(bytes);
+                        var (subscriberId, timeoutMsStr) = eventData?.Split('\n') switch {
+                            [var subId] => (subId, null),
+                            [var subId, var toMs] => (subId, toMs),
+                            _ => (null, null)
+                        };
+                        if (int.TryParse(timeoutMsStr, out var timeoutMs)) {
+                            return new ParsedEvent(HubEventType.SubscriberId, null, subscriberId, timeoutMs);
+                        }
+                        return new ParsedEvent(HubEventType.SubscriberId, null, subscriberId);
+                    default:
+                        var defaultMsg = JsonSerializer.Deserialize<Message<P>>(bytes, _options.SerializerOptions);
+                        if (defaultMsg is null) {
+                            _logger.LogWarning("Event data is empty {eventType}", eventType);
+                        }
+                        return new ParsedEvent(HubEventType.Default, defaultMsg);
+                }
+            }
+            catch (JsonException) {
+                return new ParsedEvent(HubEventType.Error, RawMessage: Encoding.UTF8.GetString(bytes));
+            }
+        }
+
+        async Task ReadEvents(Stream stream, CancellationToken cancelToken) {
+            await foreach (SseItem<ParsedEvent> item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cancelToken)) {
+                switch (item.Data.EventType) {
+                    case HubEventType.KeepAlive:
+                        // ignore
+                        break;
+                    case HubEventType.Close:
+                        _cts?.Cancel();
+                        break;
+                    case HubEventType.SubscriberId:
+                        if (string.IsNullOrEmpty(item.Data.SubscriberId)) {
+                            _logger.LogError("Received empty subscriber id in SubscriberId event.");
+                        }
+                        else {
+                            _options.SubscriberId = item.Data.SubscriberId;
+                        }
+                        break;
+                    case HubEventType.Error:
+                        _logger.LogError("JSON error in SSE event: {eventData}", item.Data.RawMessage);
+                        break;
+                    case HubEventType.Default:
+                        await HandleSseMessage(item.EventType, item.EventId, item.Data.Message, cancelToken).ConfigureAwait(false);
+                        break;
+                    default:
+                        break;
+                }
+                _logger.LogInformation("Event processed: {eventType} : {eventId}", item.EventType, item.EventId);
+            }
+        }
+
+        public async Task Connect(bool reconnect, CancellationToken cancelToken) {
+            CancellationTokenSource? cts;
+
+            lock (_syncObj) {
+                if (_eventTask is not null && !reconnect) {
+                    return;
+                }
+                cts = this._cts;
+            }
+
+            cts?.Cancel();
+            try { cts?.Dispose(); }
+            catch { }
+
+            cts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
+            cts.Token.Register(() => {
+                lock (_syncObj) {
+                    _cts = null;
+                    _eventTask = null;
+                }
+            });
+
+            using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_baseUrl, $"subscribe/{_topic}"));
+            sseRequest.Headers.Accept.ParseAdd("text/event-stream");
+
+            var httpClient = _httpFactory.CreateClient(HttpClientName);
+            using var response = await httpClient.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            var stream = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
+
+            var readTask = ReadEvents(stream, cts.Token);
+            lock (_syncObj) {
+                this._cts = cts;
+                _eventTask = readTask.ContinueWith(rt => {
+                    lock (_syncObj) {
+                        _cts = null;
+                        _eventTask = null;
+                    }
+                    try { stream.Dispose(); }
+                    catch { }
+                    try { cts?.Dispose(); }
+                    catch { }
+                });
+            }
+        }
+
+        Task<HttpResponseMessage> MakeCall(string subTopic, object? requestMessage, string? recipient, string? correlationId, CancellationToken cancelToken, bool post = false) {
+            var message = new Message<object> {
+                Correlation = string.IsNullOrEmpty(correlationId) ? null : new Correlation { Sender = _options.SubscriberId ?? "", Id = correlationId },
+                Payload = requestMessage
+            };
+
+            subTopic = subTopic.Trim('/');
+            var callTopic = string.IsNullOrEmpty(subTopic) ? _topic : $"{_topic}/{subTopic}";
+            var query = string.IsNullOrEmpty(recipient) ? "" : $"?subscriberId={recipient}";
+            var callUri = new Uri(_baseUrl, $"{(post ? "Post" : "Send")}/{callTopic}{query}");
+
+            var client = _httpFactory.CreateClient(HttpClientName);
+            return client.PostAsync(callUri, JsonContent.Create(message), cancelToken);
+        }
+
+        async Task HandleSseMessage(string eventType, string? eventId, Message<P>? message, CancellationToken cancelToken) {
+            var correlationId = message?.Correlation?.Id;
+            var sender = message?.Correlation?.Sender;
+            if ((correlationId is null) ^ (sender is null)) {
+                _logger.LogError("Invalid correlation data for '{event}': '{correlationId}', '{sender}'", eventType, correlationId, sender);
+                return;
+            }
+
+            if (correlationId is not null) {
+                if (_resolverMap.TryRemove(correlationId, out var resolve)) {
+                    resolve(message is null ? default(P) : message.Payload);
+                    return;
+                }
+            }
+
+            if (_requestHandlerMap.TryRemove(eventType, out var method)) {
+                object result;
+                try {
+                    //TODO should we pass cancelToken?
+                    result = await method(message is null ? default(P) : message.Payload, cancelToken);
+                }
+                catch (Exception ex) {
+                    _logger.LogError(ex, "Error executing request method '{event}', it must not throw exceptions.", eventType);
+                    return;
+                }
+
+                // check if the caller expects a return message/confirmation;
+                // we assume this is the case when a non-empty correlation id is set
+                if (correlationId is not null) {
+                    try {
+                        var response = await MakeCall(eventType, result, sender, correlationId, cancelToken).ConfigureAwait(false);
+                        if (!response.IsSuccessStatusCode) {
+                            _logger.LogError("Failed to send response for request event '{event}' with correlation id '{correlationId}': {statusCode}", eventType, correlationId, response.StatusCode);
+                        }
+                    }
+                    catch (HttpRequestException hex) {
+                        _logger.LogError(hex, "Error handling request event '{event}': Could not contact.", eventType);
+                    }
+                    catch (Exception ex) {
+                        _logger.LogError(ex, "Error handling request event '{event}'", eventType);
+                    }
+                }
+            }
+        }
+
+        #region Outgoing SSE Requests
+
+        public async Task VoidCallAsync(string subtopic, object? requestMessage, string? recipient = null, bool post = false, CancellationToken cancelToken = default) {
+            var httpResponse = await MakeCall(subtopic, requestMessage, recipient, null, cancelToken, post).ConfigureAwait(false);
+            httpResponse.EnsureSuccessStatusCode();
+        }
+
+        public async Task<P?> ReturnCallAsync(string subtopic, object? requestMessage, string? recipient = null, bool post = false, CancellationToken cancelToken = default) {
+            var tcs = new TaskCompletionSource<P?>();
+            var correlationId = $"{_options.SubscriberId}:{Interlocked.Increment(ref _correlationId)}";
+            if (!_resolverMap.TryAdd(correlationId, tcs.SetResult)) {
+                _logger.LogError("Could not add resolver for correlation id '{correlationId}'", correlationId);
+                throw new InvalidOperationException("Could not add resolver for return call.");
+            }
+
+            try {
+                try {
+                    var response = await MakeCall(subtopic, requestMessage, recipient, correlationId, cancelToken, post).ConfigureAwait(false);
+                    response.EnsureSuccessStatusCode();
+                }
+                catch (HttpRequestException hex) {
+                    _logger.LogError(hex, "Could not contact server for call to subtopic '{subtopic}'", subtopic);
+                    throw;
+                }
+                catch (Exception ex) {
+                    _logger.LogError(ex, "Error calling server on subtopic '{subtopic}'", subtopic);
+                    throw;
+                }
+
+                using var timeoutSource = new CancellationTokenSource(_options.ResponseTimeout);
+                using var callCts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken, timeoutSource.Token);
+                callCts.Token.Register(() => {
+                    tcs.TrySetCanceled();
+                    if (timeoutSource.IsCancellationRequested) {
+                        _logger.LogError("Timeout waiting for response from server on subtopic '{subtopic}'", subtopic);
+                    }
+                    else {
+                        timeoutSource.Cancel(); // cancel the timeout if the main token was cancelled
+                    }
+                });
+
+                return await tcs.Task.ConfigureAwait(false);
+            }
+            finally {
+                _resolverMap.TryRemove(correlationId, out _);
+            }
+        }
+
+        #endregion
+    }
+}
