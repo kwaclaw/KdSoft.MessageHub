@@ -141,12 +141,13 @@ namespace KdSoft.MessageHub.Client
             try { tempCts?.Dispose(); }
             catch { }
 
-            using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_options.BaseUrl, $"subscribe/{_topic}"));
+            using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_options.BaseUrl, $"Subscribe/{_topic}"));
             sseRequest.Headers.Accept.ParseAdd("text/event-stream");
 
             var httpClient = _httpFactory.CreateClient(HttpClientName);
 
-            using var response = await httpClient.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            // Do not dispose response at end of call, the returned stream must survive exit from the method call
+            var response = await httpClient.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var stream = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
 
@@ -156,6 +157,8 @@ namespace KdSoft.MessageHub.Client
                     this._cts = null;
                 }
                 try { stream.Dispose(); }
+                catch { }
+                try { response.Dispose(); }
                 catch { }
                 try { cts.Dispose(); }
                 catch { }
@@ -253,7 +256,7 @@ namespace KdSoft.MessageHub.Client
 
             try {
                 try {
-                    var response = await MakeCall(subtopic, requestMessage, recipient, correlationId, cancelToken, post).ConfigureAwait(false);
+                    using var response = await MakeCall(subtopic, requestMessage, recipient, correlationId, cancelToken, post).ConfigureAwait(false);
                     response.EnsureSuccessStatusCode();
                 }
                 catch (HttpRequestException hex) {
