@@ -17,25 +17,24 @@ namespace KdSoft.MessageHub.ConsoleDemoClient
             var summerHubClient = _factory.CreateHubClient("sports/summer");
             var winterHubClient = _factory.CreateHubClient("sports/winter");
 
-            await summerHubClient.Connect(false, stoppingToken);
+            var summerTask = await summerHubClient.Connect(false, stoppingToken);
 
             winterHubClient.RegisterApi("book", async (message, ct) => {
-                _logger.LogInformation("Received book event: {message}", message?.ToString());
+                Console.WriteLine("Received book event: {0}", message?.ToString());
                 await Task.Delay(100, ct); //simulate some work
                 return $"Answer to '{message?.ToString()}'";
             });
             winterHubClient.RegisterApi("ski", async (message, ct) => {
-                _logger.LogInformation("Received ski event: {message}", message?.ToString());
+                Console.WriteLine("Received ski event: {0}", message?.ToString());
                 await Task.Delay(200, ct); //simulate some work
                 return null;
             });
-            await winterHubClient.Connect(false, stoppingToken);
+            winterHubClient.MessageReceived += message => {
+                Console.WriteLine("Received untyped event: {0}", message?.Payload?.ToString());
+            };
+            var winterTask = await winterHubClient.Connect(false, stoppingToken);
 
             while (!stoppingToken.IsCancellationRequested) {
-                _logger.LogInformation("Working at: {time}", DateTimeOffset.Now);
-                await Task.Delay(1000, stoppingToken);
-
-
                 string? line = Console.ReadLine();
                 if (line == null || line.Equals("exit", StringComparison.OrdinalIgnoreCase))
                     break;
@@ -53,6 +52,9 @@ namespace KdSoft.MessageHub.ConsoleDemoClient
                     Console.WriteLine(ex);
                 }
             }
+
+            await summerTask.ConfigureAwait(false);
+            await winterTask.ConfigureAwait(false);
         }
     }
 }
