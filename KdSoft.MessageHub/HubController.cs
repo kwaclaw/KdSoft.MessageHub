@@ -82,8 +82,6 @@ namespace KdSoft.MessageHub
 
         //TODO : add an API to make an async call from server to client: Post message (SSE), receive response (HTTP), complete Task
 
-        //TODO add a client-side class to make an async call to another client: send request (HTTP) receive response (SSE), complete Task
-
         #region Messages Infrastructure
 
         /// <summary>

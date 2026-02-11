@@ -20,7 +20,6 @@ namespace KdSoft.MessageHub.Client
         readonly ConcurrentDictionary<string, Func<P?, CancellationToken, Task<object?>>> _requestHandlerMap = new();
         readonly Lock _syncObj = new();
 
-        Task? _eventTask;
         CancellationTokenSource? _cts;
         int _correlationId = 0;
 
@@ -115,51 +114,58 @@ namespace KdSoft.MessageHub.Client
                 }
                 _logger.LogInformation("Event processed: {eventType} : {eventId}", item.EventType, item.EventId);
             }
+
+            _logger.LogInformation("Event stream finished for subscriber: {subscriberId}", _options.SubscriberId);
         }
 
-        public async Task Connect(bool reconnect, CancellationToken cancelToken) {
-            CancellationTokenSource? cts;
-
-            lock (_syncObj) {
-                if (_eventTask is not null && !reconnect) {
-                    return;
-                }
-                cts = this._cts;
-            }
-
-            cts?.Cancel();
-            try { cts?.Dispose(); }
-            catch { }
-
-            cts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
+        public async Task<Task> Connect(bool reconnect, CancellationToken cancelToken) {
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
             cts.Token.Register(() => {
                 lock (_syncObj) {
-                    _cts = null;
-                    _eventTask = null;
+                    try { cts.Dispose(); }
+                    catch { }
+                    this._cts = null;
                 }
             });
+
+            CancellationTokenSource? tempCts;
+            lock (_syncObj) {
+                if (this._cts is not null && !reconnect) {
+                    throw new InvalidOperationException("Already Connected");
+                }
+                tempCts = this._cts;
+                this._cts = cts;
+            }
+
+            tempCts?.Cancel();
+            try { tempCts?.Dispose(); }
+            catch { }
 
             using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_options.BaseUrl, $"subscribe/{_topic}"));
             sseRequest.Headers.Accept.ParseAdd("text/event-stream");
 
             var httpClient = _httpFactory.CreateClient(HttpClientName);
+
             using var response = await httpClient.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
             var stream = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
 
             var readTask = ReadEvents(stream, cts.Token);
-            lock (_syncObj) {
-                this._cts = cts;
-                _eventTask = readTask.ContinueWith(rt => {
-                    lock (_syncObj) {
-                        _cts = null;
-                        _eventTask = null;
-                    }
-                    try { stream.Dispose(); }
-                    catch { }
-                    try { cts?.Dispose(); }
-                    catch { }
-                });
-            }
+            var eventTask = readTask.ContinueWith(rt => {
+                lock (_syncObj) {
+                    this._cts = null;
+                }
+                try { stream.Dispose(); }
+                catch { }
+                try { cts.Dispose(); }
+                catch { }
+
+                if (rt.IsFaulted) {
+                    _logger.LogError(rt.Exception, "Error in SSE read task");
+                }
+            });
+
+            return eventTask;
         }
 
         Task<HttpResponseMessage> MakeCall(string subTopic, object? requestMessage, string? recipient, string? correlationId, CancellationToken cancelToken, bool post = false) {
