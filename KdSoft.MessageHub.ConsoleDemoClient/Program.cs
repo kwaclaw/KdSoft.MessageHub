@@ -1,20 +1,23 @@
-﻿using System.Net.Http.Json;
-using System.Net.ServerSentEvents;
-using System.Text;
-using System.Text.Json;
-using KdSoft.MessageHub.Shared;
+﻿using KdSoft.MessageHub.Client;
+using KdSoft.MessageHub.ConsoleDemoClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
-var jsonOptions = new JsonSerializerOptions {
-    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-};
+var hostBuilder = Host.CreateDefaultBuilder(args)
+    .ConfigureServices((context, services) => {
+        var op = context.Configuration.GetSection("HubClientOptions");
+        services.Configure<HubClientOptions>(context.Configuration.GetSection("HubClientOptions"));
+        services.AddHttpClient(DemoHubClient.DefaultHttpClientName);
+        services.AddSingleton<DemoHubClientFactory>();
+        services.AddHostedService<DemoClientService>();
+    });
 
-CancellationTokenSource cts = new CancellationTokenSource();
-Console.CancelKeyPress += (sender, eventArgs) => {
-    cts.Cancel();
-    eventArgs.Cancel = true;
-};
+var host = hostBuilder.Build();
 
+await host.RunAsync();
+
+
+/*
 string? subscriberId = null;
 string? timeoutMs = null;
 int messageId = 0;
@@ -137,4 +140,5 @@ try {
 catch (OperationCanceledException) {
     // ignore
 }
+*/
 
