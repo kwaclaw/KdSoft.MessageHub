@@ -13,6 +13,7 @@
     <File Path="package.json" />
   </Folder>
   <Project Path="KdSoft.MessageHub.Abstractions/KdSoft.MessageHub.Abstractions.csproj" />
+  <Project Path="KdSoft.MessageHub.Client/KdSoft.MessageHub.Client.csproj" Id="1abe2667-9529-4576-bab4-6839f8071030" />
   <Project Path="KdSoft.MessageHub.ConsoleDemoClient/KdSoft.MessageHub.ConsoleDemoClient.csproj" Id="4a2a45e3-82c8-48d5-b759-415d90482592" />
   <Project Path="KdSoft.MessageHub.Shared/KdSoft.MessageHub.Shared.csproj" />
   <Project Path="KdSoft.MessageHub.Tests/KdSoft.MessageHub.Tests.csproj" Id="07fd26d1-e097-4f98-afa3-812b96b9eaa7" />

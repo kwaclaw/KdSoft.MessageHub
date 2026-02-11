@@ -6,20 +6,18 @@ using System.Text.Json;
 using KdSoft.MessageHub.Shared;
 using Microsoft.Extensions.Logging;
 
-namespace KdSoft.MessageHub
+namespace KdSoft.MessageHub.Client
 {
     public class MessageHubClient<P>
     {
         public const string DefaultHttpClientName = "MessageHubClient";
 
-        readonly Uri _baseUrl;
         readonly string _topic;
         readonly HubClientOptions _options;
-        readonly HttpClient? _httpClient;
         readonly IHttpClientFactory _httpFactory;
         readonly ILogger<MessageHubClient<P>> _logger;
         readonly ConcurrentDictionary<string, Action<P?>> _resolverMap = new();
-        readonly ConcurrentDictionary<string, Func<P?, CancellationToken, Task<object>>> _requestHandlerMap = new();
+        readonly ConcurrentDictionary<string, Func<P?, CancellationToken, Task<object?>>> _requestHandlerMap = new();
         readonly Lock _syncObj = new();
 
         Task? _eventTask;
@@ -29,14 +27,12 @@ namespace KdSoft.MessageHub
         public string HttpClientName { get; }
 
         public MessageHubClient(
-            Uri baseUrl,
             string topic,
             HubClientOptions options,
             IHttpClientFactory httpFactory,
             ILogger<MessageHubClient<P>> logger,
             string httpClientName = DefaultHttpClientName
         ) {
-            this._baseUrl = baseUrl;
             this._topic = topic.Trim('/');
             this._options = options;
             this._httpFactory = httpFactory;
@@ -107,7 +103,12 @@ namespace KdSoft.MessageHub
                         _logger.LogError("JSON error in SSE event: {eventData}", item.Data.RawMessage);
                         break;
                     case HubEventType.Default:
-                        await HandleSseMessage(item.EventType, item.EventId, item.Data.Message, cancelToken).ConfigureAwait(false);
+                        try {
+                            await HandleSseMessage(item.EventType, item.EventId, item.Data.Message, cancelToken).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) {
+                            _logger.LogError(ex, "Error handling SSE event '{eventType}' with id '{eventId}'", item.EventType, item.EventId);
+                        }
                         break;
                     default:
                         break;
@@ -138,7 +139,7 @@ namespace KdSoft.MessageHub
                 }
             });
 
-            using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_baseUrl, $"subscribe/{_topic}"));
+            using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_options.BaseUrl, $"subscribe/{_topic}"));
             sseRequest.Headers.Accept.ParseAdd("text/event-stream");
 
             var httpClient = _httpFactory.CreateClient(HttpClientName);
@@ -170,7 +171,7 @@ namespace KdSoft.MessageHub
             subTopic = subTopic.Trim('/');
             var callTopic = string.IsNullOrEmpty(subTopic) ? _topic : $"{_topic}/{subTopic}";
             var query = string.IsNullOrEmpty(recipient) ? "" : $"?subscriberId={recipient}";
-            var callUri = new Uri(_baseUrl, $"{(post ? "Post" : "Send")}/{callTopic}{query}");
+            var callUri = new Uri(_options.BaseUrl, $"{(post ? "Post" : "Send")}/{callTopic}{query}");
 
             var client = _httpFactory.CreateClient(HttpClientName);
             return client.PostAsync(callUri, JsonContent.Create(message), cancelToken);
@@ -191,8 +192,8 @@ namespace KdSoft.MessageHub
                 }
             }
 
-            if (_requestHandlerMap.TryRemove(eventType, out var method)) {
-                object result;
+            if (_requestHandlerMap.TryGetValue(eventType, out var method)) {
+                object? result;
                 try {
                     //TODO should we pass cancelToken?
                     result = await method(message is null ? default(P) : message.Payload, cancelToken);
@@ -218,10 +219,14 @@ namespace KdSoft.MessageHub
                         _logger.LogError(ex, "Error handling request event '{event}'", eventType);
                     }
                 }
+
+                return;
             }
+
+            OnMessageReceived(message);
         }
 
-        #region Outgoing SSE Requests
+        #region Outgoing Requests
 
         public async Task VoidCallAsync(string subtopic, object? requestMessage, string? recipient = null, bool post = false, CancellationToken cancelToken = default) {
             var httpResponse = await MakeCall(subtopic, requestMessage, recipient, null, cancelToken, post).ConfigureAwait(false);
@@ -231,7 +236,11 @@ namespace KdSoft.MessageHub
         public async Task<P?> ReturnCallAsync(string subtopic, object? requestMessage, string? recipient = null, bool post = false, CancellationToken cancelToken = default) {
             var tcs = new TaskCompletionSource<P?>();
             var correlationId = $"{_options.SubscriberId}:{Interlocked.Increment(ref _correlationId)}";
-            if (!_resolverMap.TryAdd(correlationId, tcs.SetResult)) {
+
+            Action<P?> resolve = result => {
+                tcs.TrySetResult(result);
+            };
+            if (!_resolverMap.TryAdd(correlationId, resolve)) {
                 _logger.LogError("Could not add resolver for correlation id '{correlationId}'", correlationId);
                 throw new InvalidOperationException("Could not add resolver for return call.");
             }
@@ -267,6 +276,33 @@ namespace KdSoft.MessageHub
             finally {
                 _resolverMap.TryRemove(correlationId, out _);
             }
+        }
+
+        #endregion
+
+        #region Incoming Requests
+
+        public event Action<Message<P>?>? MessageReceived;
+
+        protected virtual void OnMessageReceived(Message<P>? payload) {
+            MessageReceived?.Invoke(payload);
+        }
+
+        public bool RegisterApi(string methodName, Func<P?, CancellationToken, Task<object?>> method) {
+            if (string.IsNullOrWhiteSpace(methodName)) {
+                throw new ArgumentException("Method name cannot be null or whitespace.", nameof(methodName));
+            }
+            if (method is null) {
+                throw new ArgumentNullException(nameof(method));
+            }
+            return _requestHandlerMap.TryAdd(methodName, method);
+        }
+
+        public bool UnregisterApi(string methodName) {
+            if (string.IsNullOrWhiteSpace(methodName)) {
+                throw new ArgumentException("Method name cannot be null or whitespace.", nameof(methodName));
+            }
+            return _requestHandlerMap.TryRemove(methodName, out _);
         }
 
         #endregion
