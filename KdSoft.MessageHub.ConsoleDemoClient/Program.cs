@@ -1,8 +1,19 @@
-﻿using KdSoft.MessageHub.Client;
+﻿
+/*
+using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
+using System.Text;
+using System.Text.Json;
+using KdSoft.MessageHub.Shared;
+*/
+///*
+using KdSoft.MessageHub.Client;
 using KdSoft.MessageHub.ConsoleDemoClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+//*/
 
+///*
 var hostBuilder = Host.CreateDefaultBuilder(args)
     .ConfigureServices((context, services) => {
         var op = context.Configuration.GetSection("HubClientOptions");
@@ -15,12 +26,23 @@ var hostBuilder = Host.CreateDefaultBuilder(args)
 var host = hostBuilder.Build();
 
 await host.RunAsync();
-
+//*/
 
 /*
 string? subscriberId = null;
 string? timeoutMs = null;
 int messageId = 0;
+
+CancellationTokenSource cts = new CancellationTokenSource();
+Console.CancelKeyPress += (sender, eventArgs) => {
+    cts.Cancel();
+    eventArgs.Cancel = true;
+};
+
+var jsonOptions = new JsonSerializerOptions {
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+};
 
 var baseUri = new Uri("https://localhost:7000/message/");
 using HttpClient client = new();
@@ -104,6 +126,7 @@ Console.WriteLine("Started");
 using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(baseUri, "subscribe/sports/winter"));
 sseRequest.Headers.Accept.ParseAdd("text/event-stream");
 using var response = await client.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+response.EnsureSuccessStatusCode();
 
 using var stream = await response.Content.ReadAsStreamAsync();
 var eventTask = ReadEvents(stream);
