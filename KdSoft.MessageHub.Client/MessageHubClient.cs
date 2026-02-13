@@ -118,6 +118,15 @@ namespace KdSoft.MessageHub.Client
             _logger.LogInformation("Event stream finished for subscriber: {subscriberId}", _options.SubscriberId);
         }
 
+        /// <summary>
+        /// Connects to the message hub and starts processing incoming events.
+        /// If 'reconnect' is false, an InvalidOperationException will be thrown if the client is already connected.
+        /// If 'reconnect' is true, any existing connection will be cancelled and replaced with the new one.    
+        /// </summary>
+        /// <param name="reconnect">Indicates whether to reconnect if already connected.</param>
+        /// <param name="cancelToken">Cancellation token to cancel the connection.</param>
+        /// <returns>A Task that terminates when the connection is closed.</returns>
+        /// <exception cref="InvalidOperationException"></exception>
         public async Task<Task> Connect(bool reconnect, CancellationToken cancelToken) {
             var cts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
             cts.Token.Register(() => {
@@ -169,6 +178,34 @@ namespace KdSoft.MessageHub.Client
             });
 
             return eventTask;
+        }
+
+        /// <summary>
+        /// Indicates whether the client is currently connected to the message hub.
+        /// </summary>
+        public bool IsConnected {
+            get {
+                lock (_syncObj) {
+                    return this._cts is not null;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cancels any ongoing operation associated with this instance and disconnects the current session, if one is active.
+        /// </summary>
+        /// <remarks>This method is thread-safe. If called concurrently, only one call will perform the
+        /// disconnection; subsequent calls will return false if no operation is active.</remarks>
+        /// <returns>true if an active operation was canceled and the disconnection was successful; otherwise, false if there was
+        /// no operation to disconnect.</returns>
+        public bool Disconnect() {
+            lock (_syncObj) {
+                if (this._cts is null) {
+                    return false;
+                }
+                this._cts.Cancel();
+            }
+            return true;
         }
 
         Task<HttpResponseMessage> MakeCall(string subTopic, object? requestMessage, string? recipient, string? correlationId, CancellationToken cancelToken, bool post = false) {
@@ -237,11 +274,34 @@ namespace KdSoft.MessageHub.Client
 
         #region Outgoing Requests
 
+        /// <summary>
+        /// Sends a request message without expecting a response.
+        /// </summary>
+        /// <param name="subtopic">The subtopic to send the request to.</param>
+        /// <param name="requestMessage">The request message to send.</param>
+        /// <param name="recipient">Optional recipient identifier (subscriber id).</param>
+        /// <param name="post">Indicates whether to use the <see cref="HubController.Post"/> endpoint instead of <see cref="HubController.Send"/>.</param>
+        /// <param name="cancelToken">Cancellation token to cancel the request.</param>
+        /// <exception cref="HttpRequestException"></exception>
+        /// <exception cref="TaskCanceledException">Thrown if the request is cancelled.</exception>
         public async Task VoidCallAsync(string subtopic, object? requestMessage, string? recipient = null, bool post = false, CancellationToken cancelToken = default) {
             var httpResponse = await MakeCall(subtopic, requestMessage, recipient, null, cancelToken, post).ConfigureAwait(false);
             httpResponse.EnsureSuccessStatusCode();
         }
 
+        /// <summary>
+        /// Sends a request message and awaits a response from the server.
+        /// The server must respond with a message containing a correlation id that matches the one generated for this call.
+        /// </summary>
+        /// <param name="subtopic">The subtopic to send the request to.</param>
+        /// <param name="requestMessage">The request message to send.</param>
+        /// <param name="recipient">Optional recipient identifier (subscriber id).</param>
+        /// <param name="post">Indicates whether to use the <see cref="HubController.Post"/> endpoint instead of <see cref="HubController.Send"/>.</param>
+        /// <param name="cancelToken">Cancellation token to cancel the request.</param>
+        /// <returns>The response message from the server, or null if no response is expected.</returns>
+        /// <exception cref="InvalidOperationException"></exception>
+        /// <exception cref="HttpRequestException"></exception>
+        /// <exception cref="TaskCanceledException">Thrown if the request is cancelled or times out after a duration of <see cref="HubClientOptions.ResponseTimeout"/>.</exception>
         public async Task<P?> ReturnCallAsync(string subtopic, object? requestMessage, string? recipient = null, bool post = false, CancellationToken cancelToken = default) {
             var tcs = new TaskCompletionSource<P?>();
             var correlationId = $"{_options.SubscriberId}:{Interlocked.Increment(ref _correlationId)}";
@@ -291,12 +351,37 @@ namespace KdSoft.MessageHub.Client
 
         #region Incoming Requests
 
+        /// <summary>
+        /// Occurs when an untyped Server Sent Event message is received.
+        /// </summary>
+        /// <remarks>Subscribe to this event to handle incoming messages. The event handler receives a
+        /// nullable <see cref="Message{P}"/> instance, which may be <see langword="null"/> if no message is
+        /// available.</remarks>
         public event Action<Message<P>?>? MessageReceived;
 
+        /// <summary>
+        /// Raises the MessageReceived event to notify subscribers when an untyped Server Sent Event message is received.
+        /// </summary>
+        /// <remarks>Override this method in a derived class to provide custom handling or additional
+        /// processing when a message is received. By default, this method invokes the MessageReceived event with the
+        /// specified payload.</remarks>
+        /// <param name="payload">The message payload to deliver to subscribers. This value can be null if no message is available.</param>
         protected virtual void OnMessageReceived(Message<P>? payload) {
             MessageReceived?.Invoke(payload);
         }
 
+        /// <summary>
+        /// Registers an API method with the specified name and delegate to handle requests dynamically.
+        /// </summary>
+        /// <remarks>Use this method to add new API methods at runtime, enabling flexible request handling
+        /// based on method names. If a method with the same name is already registered, this method does not overwrite
+        /// the existing registration.</remarks>
+        /// <param name="methodName">The name of the API method to register. This value cannot be null or consist only of white-space characters.</param>
+        /// <param name="method">A delegate that processes requests for the specified API method. The delegate accepts an optional parameter
+        /// of type P and a CancellationToken, and returns a Task that produces the result as an object.</param>
+        /// <returns>true if the API method was successfully registered; otherwise, false.</returns>
+        /// <exception cref="ArgumentException">Thrown if methodName is null or consists only of white-space characters.</exception>
+        /// <exception cref="ArgumentNullException">Thrown if method is null.</exception>
         public bool RegisterApi(string methodName, Func<P?, CancellationToken, Task<object?>> method) {
             if (string.IsNullOrWhiteSpace(methodName)) {
                 throw new ArgumentException("Method name cannot be null or whitespace.", nameof(methodName));
@@ -307,6 +392,12 @@ namespace KdSoft.MessageHub.Client
             return _requestHandlerMap.TryAdd(methodName, method);
         }
 
+        /// <summary>
+        /// Unregisters the API method with the specified name, if it exists.
+        /// </summary>
+        /// <param name="methodName">The name of the API method to unregister. This value cannot be null or consist only of white-space characters.</param>
+        /// <returns>true if the API method was successfully unregistered; otherwise, false.</returns>
+        /// <exception cref="ArgumentException">Thrown if methodName is null or consists only of white-space characters.</exception>
         public bool UnregisterApi(string methodName) {
             if (string.IsNullOrWhiteSpace(methodName)) {
                 throw new ArgumentException("Method name cannot be null or whitespace.", nameof(methodName));
