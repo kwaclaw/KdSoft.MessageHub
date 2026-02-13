@@ -1,5 +1,5 @@
-﻿using KdSoft.MessageHub.WebDemo.Services;
-using KdSoft.MessageHub.Shared;
+﻿using KdSoft.MessageHub.Shared;
+using KdSoft.MessageHub.WebDemo.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KdSoft.MessageHub.WebDemo.Controllers

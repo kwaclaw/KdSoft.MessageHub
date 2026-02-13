@@ -1,5 +1,4 @@
-﻿using System.Net.Http;
-using KdSoft.MessageHub.Client;
+﻿using KdSoft.MessageHub.Client;
 using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub.XPlatDemoClient

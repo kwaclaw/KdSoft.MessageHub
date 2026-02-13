@@ -1,6 +1,4 @@
-﻿using System.Threading;
-using System.Threading.Tasks;
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Documents;
 using Microsoft.Extensions.Hosting;
@@ -26,8 +24,7 @@ namespace KdSoft.MessageHub.XPlatDemoClient
         }
 
         void WriteUIText(string text) {
-            Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-            {
+            Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
                 var mainWindow = GetMainWindow();
                 var textBlockLines = mainWindow?.MyTextBlock.Inlines;
                 if (textBlockLines != null && !string.IsNullOrEmpty(text)) {
