@@ -1,11 +1,14 @@
-﻿import { strFormat } from './utils.js';
-
-const _timeoutMs = 8000;
+﻿const _timeoutMs = 8000;
 const _subscribeAction = 'Subscribe';
 const _sendAction = 'Send';
 const _postAction = 'Post';
 const _stringTimedOutAfterMSecs = window.globalStrings?.TimedOutAfterMSecs || `Timed out after {0} milliseconds.`;
 const _stringCouldNotContact = window.globalStrings?.CouldNotContact || `Could not make contact.`;
+
+// works like string.Format() in C#
+export function strFormat(stringToFormat, ...tokens) {
+  return stringToFormat.replace(/{(\d+)}/g, (match, number) => (typeof tokens[number] != 'undefined' ? tokens[number] : match));
+}
 
 export class ConnectorOptions {
   constructor(storageKey) {
