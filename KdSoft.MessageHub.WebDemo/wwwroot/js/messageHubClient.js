@@ -10,6 +10,16 @@ export function strFormat(stringToFormat, ...tokens) {
   return stringToFormat.replace(/{(\d+)}/g, (match, number) => (typeof tokens[number] != 'undefined' ? tokens[number] : match));
 }
 
+function doClose(eventSource, topic) {
+  eventSource.close();
+  const event = new CustomEvent('topic-connector-closed', {
+    bubbles: true,
+    composed: true,
+    detail: { topic: topic }
+  });
+  window.dispatchEvent(event);
+}
+
 export class ConnectorOptions {
   constructor(storageKey) {
     this.storageKey = storageKey || 'messageHubSubscriberId';
@@ -77,18 +87,8 @@ export class MessageHubClient {
         window.dispatchEvent(event);
       };
 
-      function doClose() {
-        eventSource.close();
-        const event = new CustomEvent('topic-connector-closed', {
-          bubbles: true,
-          composed: true,
-          detail: { topic: this.#topic }
-        });
-        window.dispatchEvent(event);
-      }
-
       eventSource.addEventListener('##close', () => {
-        doClose();
+        doClose(eventSource, this.topic);
         console.log(`Topic connector closed: ${this.topic}`);
       });
 
@@ -240,6 +240,13 @@ export class MessageHubClient {
 
   get isClosed() {
     return this.#topicConnector == null || this.#topicConnector.readyState === EventSource.CLOSED;
+  }
+
+  close() {
+    if (this.#topicConnector) {
+      doClose(this.#topicConnector, this.topic);
+      this.#topicConnector = null;
+    }
   }
 
   get subscriberId() {
