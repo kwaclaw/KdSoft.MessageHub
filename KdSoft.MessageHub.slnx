@@ -18,5 +18,6 @@
   <Project Path="KdSoft.MessageHub.Shared/KdSoft.MessageHub.Shared.csproj" />
   <Project Path="KdSoft.MessageHub.Tests/KdSoft.MessageHub.Tests.csproj" Id="07fd26d1-e097-4f98-afa3-812b96b9eaa7" />
   <Project Path="KdSoft.MessageHub.WebDemo/KdSoft.MessageHub.WebDemo.csproj" Id="ebea552f-aa88-4e07-b14b-55e0d8437bd2" />
+  <Project Path="KdSoft.MessageHub.XPlatDemoClient/KdSoft.MessageHub.XPlatDemoClient.csproj" Id="b8ee548f-30ec-4b78-bcff-c7049f5e4b6d" />
   <Project Path="KdSoft.MessageHub/KdSoft.MessageHub.csproj" />
 </Solution>
