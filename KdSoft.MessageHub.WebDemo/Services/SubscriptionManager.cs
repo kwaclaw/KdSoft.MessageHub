@@ -1,16 +1,14 @@
-﻿using System.Text.Json;
-using KdSoft.MessageHub.Shared;
+﻿using KdSoft.MessageHub.Shared;
+using Microsoft.Extensions.Options;
 
 namespace KdSoft.MessageHub.WebDemo.Services
 {
     public class SubscriptionManager: HubSubscriptionManager<ServerSentEvent, Subscription>
     {
         public SubscriptionManager(
-            TimeSpan keepAlivePeriod,
-            ILoggerFactory loggerFactory,
-            JsonSerializerOptions options,
-            TimeSpan inactivityPeriod
-        ) : base(keepAlivePeriod, loggerFactory, options, inactivityPeriod) {
+            IOptions<SubscriptionOptions> options,
+            ILoggerFactory loggerFactory
+        ) : base(options.Value.KeepAlivePeriod, loggerFactory, options.Value.JsonOptions, options.Value.InactivityPeriod) {
             //
         }
 

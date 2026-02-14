@@ -6,19 +6,8 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddRazorPages();
 
-builder.Services.AddSingleton<SubscriptionManager>(sp => {
-    var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
-    var options = new JsonSerializerOptions {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-    };
-    return new SubscriptionManager(
-        keepAlivePeriod: TimeSpan.FromSeconds(15),
-        inactivityPeriod: TimeSpan.FromMinutes(2),
-        loggerFactory: loggerFactory,
-        options: options
-    );
-});
+builder.Services.Configure<SubscriptionOptions>(builder.Configuration.GetSection("SubscriptionOptions"));
+builder.Services.AddSingleton<SubscriptionManager>();
 builder.Services.AddSingleton<TopicManager>();
 
 var app = builder.Build();
