@@ -15,10 +15,6 @@ namespace KdSoft.MessageHub.Abstractions
             this._subscriptionManager = subscriptionManager;
         }
 
-        //TODO match subscriptions on topic path and IsMatch method
-        // see https://www.nuget.org/packages/VDS.Common <-- small and focused
-        // see https://www.nuget.org/packages/Nethereum.Merkle.Patricia
-
         protected abstract string[] GetKeybits(string topic);
 
         /// <summary>

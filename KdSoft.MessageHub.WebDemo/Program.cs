@@ -9,6 +9,7 @@ builder.Services.AddRazorPages();
 builder.Services.Configure<SubscriptionOptions>(builder.Configuration.GetSection("SubscriptionOptions"));
 builder.Services.AddSingleton<SubscriptionManager>();
 builder.Services.AddSingleton<TopicManager>();
+builder.Services.AddSingleton<MessageService>();
 
 var app = builder.Build();
 

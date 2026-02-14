@@ -1,10 +1,7 @@
 ﻿using System.Net;
-using System.Runtime.InteropServices;
 using KdSoft.MessageHub.Abstractions;
 using KdSoft.MessageHub.Shared;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub
 {
@@ -15,35 +12,13 @@ namespace KdSoft.MessageHub
         where S : HubSubscription<M>
         where T : TopicBase<T>, new()
     {
-        protected readonly HubTopicManager<M, S, T> _topicManager;
-        protected readonly ILogger _logger;
+        protected readonly HubMessageService<M, S, T> _hubMessageService;
 
-        protected HubController(HubTopicManager<M, S, T> topicManager, ILogger logger) {
-            this._topicManager = topicManager;
-            this._logger = logger;
+        protected HubController(HubMessageService<M, S, T> hubMessageService) {
+            this._hubMessageService = hubMessageService;
         }
 
         #region Server Events for SSE Client
-
-        async Task StartMessageEventStream(string topic, string subscriberId, CancellationToken cancelToken) {
-            var (inactivityPeriod, isAbsoluteTimeout) = GetInactivityPeriod(topic);
-            var subscription = _topicManager.SubscribeTopic(topic, subscriberId, inactivityPeriod, isAbsoluteTimeout);
-
-            var clientConnectionTask = subscription.AddClientConnection(Response, cancelToken);
-            var finished = await clientConnectionTask.ConfigureAwait(false);
-            if (finished)
-                _logger.LogInformation("Finished SSE connection: {subscriberId}", subscriberId);
-            else
-                _logger.LogInformation("Cancelled SSE connection: {subscriberId}", subscriberId);
-        }
-
-        /// <summary>
-        /// Gets the inactivity period for the given topic or request headers/parameters.
-        /// </summary>
-        protected virtual (TimeSpan?, bool?) GetInactivityPeriod(string topic) {
-            // by default, no per-topic or per request inactivity period is defined
-            return (null, null);
-        }
 
         /// <summary>
         /// Subscribes to server-sent events on the given topic.
@@ -55,21 +30,7 @@ namespace KdSoft.MessageHub
 
             var acceptHeaders = Request.Headers.Accept;
             if (acceptHeaders.Count == 0 || acceptHeaders.Contains(HubConstants.EventStreamHeaderValue) || acceptHeaders.Contains(HubConstants.TextWildCardHeaderValue)) {
-                if (subscriberId == null) {
-                    Span<byte> bytes = stackalloc byte[16];
-                    var subscriberGuid = Guid.NewGuid();
-                    MemoryMarshal.Write(bytes, in subscriberGuid);
-                    subscriberId = WebEncoders.Base64UrlEncode(bytes);
-                }
-
-                if (string.IsNullOrEmpty(lastEventId)) {
-                    _logger.LogInformation("Connected SSE: {subscriberId}", WebUtility.UrlEncode(subscriberId));
-                }
-                else {
-                    _logger.LogInformation("Reconnected SSE: {subscriberId} - Last event id: {lastEventId}", WebUtility.UrlEncode(subscriberId), WebUtility.UrlEncode(lastEventId));
-                }
-
-                await StartMessageEventStream(topic, subscriberId, cancelToken).ConfigureAwait(false);
+                await _hubMessageService.StartMessageEventStream(Response, topic, subscriberId, lastEventId, cancelToken).ConfigureAwait(false);
 
                 // OkResult not right here, tries to set status code which is not allowed once the response has started
                 return new EmptyResult();
@@ -80,12 +41,10 @@ namespace KdSoft.MessageHub
 
         #endregion
 
-        //TODO : add an API to make an async call from server to client: Post message (SSE), receive response (HTTP), complete Task
-
         #region Messages Infrastructure
 
         /// <summary>
-        /// Posts message with payload of type P to topic's suscription channels without waiting.
+        /// Posts message with payload of type P to the topic's suscription channels without waiting.
         /// </summary>
         /// <typeparam name="P">Type of payload.</typeparam>
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
@@ -94,16 +53,7 @@ namespace KdSoft.MessageHub
         /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
         protected IActionResult Post<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
             try {
-                var writeResult = _topicManager.TryWriteMessage<P>(topic, message, exact, subscriberId);
-
-                foreach (var (sub, posted) in writeResult) {
-                    var msg = posted ? "Posted to" : "Failed to post to";
-                    _logger.LogInformation(
-                        "{msg} '{topic}': '{sender}' -> '{subscriberId}'",
-                        msg, WebUtility.UrlEncode(topic), WebUtility.UrlEncode(message.Correlation?.Sender), WebUtility.UrlEncode(sub.SubscriberId)
-                    );
-                }
-
+                var writeResult = _hubMessageService.Post(topic, message, exact, subscriberId);
                 return Ok(writeResult);
             }
             catch (Exception ex) {
@@ -112,7 +62,7 @@ namespace KdSoft.MessageHub
         }
 
         /// <summary>
-        /// Sends message with payload of type P to topic's suscription channels, waiting until written to the channels.
+        /// Sends message with payload of type P to the topic's suscription channels, waiting until written to the channels.
         /// </summary>
         /// <typeparam name="P">Type of payload.</typeparam>
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
@@ -121,24 +71,13 @@ namespace KdSoft.MessageHub
         /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
         protected async Task<IActionResult> Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
             try {
-                var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, subscriberId).ConfigureAwait(false);
-
-                foreach (var sub in writeResult) {
-                    _logger.LogInformation(
-                        "Sent to '{topic}': '{sender}' -> '{subscriberId}'",
-                        WebUtility.UrlEncode(topic), WebUtility.UrlEncode(message.Correlation?.Sender), WebUtility.UrlEncode(sub.SubscriberId)
-                    );
-                }
-
+                await _hubMessageService.Send(topic, message, exact, subscriberId).ConfigureAwait(false);
                 return Ok();
             }
             catch (Exception ex) {
                 return BadRequest(ex);
             }
         }
-
-        //TODO add CallClientAsync(Request<T> request, [CallerMemberName] string eventName = nameof(T))
-        //     Hub/Server makes RPC call to SSE client
 
         #endregion
     }

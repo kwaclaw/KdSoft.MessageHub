@@ -6,8 +6,8 @@ namespace KdSoft.MessageHub.Tests
 {
     public class TestController: HubController<ServerSentEvent, TestSubscription, TestTopic>
     {
-        public TestController(TestTopicManager topicManager, ILogger<TestController> logger)
-            : base(topicManager, logger) {
+        public TestController(TestMessageService messageService)
+            : base(messageService) {
         }
 
         [HttpPost]

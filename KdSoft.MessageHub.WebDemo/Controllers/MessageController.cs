@@ -6,8 +6,8 @@ namespace KdSoft.MessageHub.WebDemo.Controllers
 {
     public class MessageController: HubController<ServerSentEvent, Subscription, Topic>
     {
-        public MessageController(TopicManager topicManager, ILogger<MessageController> logger)
-            : base(topicManager, logger) {
+        public MessageController(MessageService messageService)
+            : base(messageService) {
         }
 
         [HttpPost]
