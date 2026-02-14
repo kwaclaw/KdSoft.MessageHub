@@ -15,7 +15,7 @@ function doClose(eventSource, topic) {
   const event = new CustomEvent('topic-connector-closed', {
     bubbles: true,
     composed: true,
-    detail: { topic: topic }
+    detail: { topic }
   });
   window.dispatchEvent(event);
 }
@@ -95,7 +95,7 @@ export class MessageHubClient {
       // we will only wait timeoutMs milliseconds for getting the '##setSubscriberId' message
       const id = setTimeout(() => {
         window.clearTimeout(id);
-        reject(strFormat(_stringTimedOutAfterMSecs, _timeoutMs));
+        reject(new Error(strFormat(_stringTimedOutAfterMSecs, _timeoutMs)));
         const event = new CustomEvent('topic-connector-error', {
           bubbles: true,
           composed: true,
@@ -137,7 +137,7 @@ export class MessageHubClient {
       id = setTimeout(() => {
         clearTimeout(id);
         this.#resolverMap.delete(callKey);
-        reject(strFormat(_stringTimedOutAfterMSecs, _timeoutMs));
+        reject(new Error(strFormat(_stringTimedOutAfterMSecs, _timeoutMs)));
       }, _timeoutMs);
     };
     const deferred = new Promise(executor);
@@ -146,7 +146,7 @@ export class MessageHubClient {
         return deferred;
       } else {
         clearTimeout(id);
-        return Promise.reject(_stringCouldNotContact);
+        return Promise.reject(new Error(_stringCouldNotContact));
       }
     });
   }
@@ -270,7 +270,7 @@ export class MessageHubClient {
         if (response.ok)
           return Promise.resolve(true);
         else
-          Promise.reject(_stringCouldNotContact);
+          return Promise.reject(new Error(_stringCouldNotContact));
       });
 
     return callPromise;
