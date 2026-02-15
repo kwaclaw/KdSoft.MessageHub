@@ -1,6 +1,5 @@
 ﻿using KdSoft.MessageHub.Shared;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub.Tests
 {

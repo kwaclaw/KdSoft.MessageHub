@@ -1,4 +1,3 @@
-using System.Text.Json;
 using KdSoft.MessageHub.WebDemo.Services;
 
 var builder = WebApplication.CreateBuilder(args);

@@ -49,7 +49,9 @@ namespace KdSoft.MessageHub
             var (inactivityPeriod, isAbsoluteTimeout) = GetInactivityPeriod(topic);
             var subscription = _topicManager.SubscribeTopic(topic, subscriberId, inactivityPeriod, isAbsoluteTimeout);
 
-            var clientConnectionTask = subscription.AddClientConnection(response, cancelToken);
+            var newConnection = new HubConnection(response, cancelToken);
+            var clientConnectionTask = subscription.AddClientConnection(newConnection);
+
             var finished = await clientConnectionTask.ConfigureAwait(false);
             if (finished)
                 _logger.LogInformation("Finished SSE connection: {subscriberId}", subscriberId);
@@ -61,7 +63,8 @@ namespace KdSoft.MessageHub
         /// Gets the inactivity period for the given topic or request headers/parameters.
         /// </summary>
         /// <param name="topic">The topic for which to get the inactivity period.</param>
-        /// <returns>A tuple containing the inactivity period and a boolean indicating if it is an absolute timeout.</returns> 
+        /// <returns>A tuple containing the inactivity period and a boolean indicating if it is an absolute timeout.</returns>
+        /// <remarks>This method can be overridden to provide custom inactivity periods based on the topic or request headers/parameters.</remarks>
         protected virtual (TimeSpan?, bool?) GetInactivityPeriod(string topic) {
             // by default, no per-topic or per request inactivity period is defined
             return (null, null);
@@ -111,7 +114,46 @@ namespace KdSoft.MessageHub
         //TODO : add an API to make an async call from server to client: Post message (SSE), receive response (HTTP), complete Task
         //TODO add CallClientAsync(Request<T> request, [CallerMemberName] string eventName = nameof(T))
         //     Hub/Server makes RPC call to SSE client
+        /*
+        public Task<string> CallClientAsync(M evt, CancellationToken cancelToken) {
+            if (!_channel.Writer.TryWrite(evt))
+                throw new InvalidOperationException("Could not post event.");
 
+            cancelToken.Register(() => {
+                TaskCompletionSource<string>? tcsToCancel;
+                lock (_syncObj) {
+                    if (!_pendingResponses.Remove(evt.Id, out tcsToCancel)) {
+                        return;
+                    }
+                }
+                tcsToCancel.TrySetCanceled();
+            });
+
+            lock (_syncObj) {
+                var tcs = new TaskCompletionSource<string>();
+                _pendingResponses.Add(evt.Id, tcs);
+                return tcs.Task;
+            }
+        }
+
+        public bool CompleteAsyncClientCall(string eventId, string responseJson) {
+            TaskCompletionSource<string>? tcs;
+            lock (_syncObj) {
+                if (!_pendingResponses.Remove(eventId, out tcs))
+                    return false;
+            }
+            return tcs.TrySetResult(responseJson);
+        }
+
+        public bool FailAsyncClientCall(string eventId, Exception error) {
+            TaskCompletionSource<string>? tcs;
+            lock (_syncObj) {
+                if (!_pendingResponses.Remove(eventId, out tcs))
+                    return false;
+            }
+            return tcs.TrySetException(error);
+        }
+        */
 
     }
 }

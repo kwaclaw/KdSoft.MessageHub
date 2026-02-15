@@ -31,7 +31,6 @@ namespace KdSoft.MessageHub
             var acceptHeaders = Request.Headers.Accept;
             if (acceptHeaders.Count == 0 || acceptHeaders.Contains(HubConstants.EventStreamHeaderValue) || acceptHeaders.Contains(HubConstants.TextWildCardHeaderValue)) {
                 await _hubMessageService.StartMessageEventStream(Response, topic, subscriberId, lastEventId, cancelToken).ConfigureAwait(false);
-
                 // OkResult not right here, tries to set status code which is not allowed once the response has started
                 return new EmptyResult();
             }
