@@ -68,15 +68,21 @@ namespace KdSoft.MessageHub
                     }
                     catch (Exception ex) {
                         written = false;
-                        _logger.LogError(ex, "Error writing to SSE connection");
+                        LogWritingSseError(_logger, ex);
                     }
                     if (!written) {
                         ImmutableInterlocked.Update(ref _connections, (connections) => connections.Remove(connection));
                     }
                 }
 
-                _logger.LogInformation("Pushed Server Sent Event: {event}:{id} -> {SubscriberId}", WebUtility.UrlEncode(sse.Event), WebUtility.UrlEncode(sse.Id ?? ""), WebUtility.UrlEncode(SubscriberId));
+                LogPushedEvent(_logger,
+                    string.IsNullOrWhiteSpace(sse.Event) ? "Untyped" : WebUtility.UrlEncode(sse.Event),
+                    WebUtility.UrlEncode(sse.Id ?? ""),
+                    WebUtility.UrlEncode(SubscriberId),
+                    default!
+                );
             }
+
 
             // we take a snapshot of the current connections
             clientConnections = _connections;
@@ -87,7 +93,7 @@ namespace KdSoft.MessageHub
                 }
                 catch (Exception ex) {
                     flushed = false;
-                    _logger.LogError(ex, "Error flushing SSE connection");
+                    LogFlushingSseError(_logger, ex);
                 }
                 if (!flushed) {
                     ImmutableInterlocked.Update(ref _connections, (connections) => connections.Remove(connection));
@@ -128,7 +134,7 @@ namespace KdSoft.MessageHub
                 _processingTask = ProcessMessages();
                 _processingTask.ContinueWith((tsk) => {
                     if (tsk.IsFaulted) {
-                        _logger.LogError(tsk.Exception, "Error processing SSE messages");
+                        LogProcessingSseError(_logger, tsk.Exception);
                     }
                 }, TaskContinuationOptions.ExecuteSynchronously);
             }
@@ -150,5 +156,27 @@ namespace KdSoft.MessageHub
 
             return await clientConnection.CompletedTask;
         }
+
+        #region Logging delegates
+
+        static readonly Action<ILogger, string, string, string, Exception> LogPushedEvent = LoggerMessage.Define<string, string, string>(
+            LogLevel.Information,
+            new EventId(20),
+            "Pushed Server Sent Event: {event}:{id} -> {subscriberId}");
+        static readonly Action<ILogger, Exception> LogWritingSseError = LoggerMessage.Define(
+            LogLevel.Error,
+            new EventId(21),
+            "Error writing to SSE connection");
+        static readonly Action<ILogger, Exception> LogFlushingSseError = LoggerMessage.Define(
+            LogLevel.Error,
+            new EventId(22),
+            "Error flushing SSE connection");
+        static readonly Action<ILogger, Exception> LogProcessingSseError = LoggerMessage.Define(
+            LogLevel.Error,
+            new EventId(23),
+            "Error processing SSE messages");
+
+        #endregion
+
     }
 }
