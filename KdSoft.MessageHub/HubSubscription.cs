@@ -64,7 +64,7 @@ namespace KdSoft.MessageHub
                     }
                     catch (Exception ex) {
                         written = false;
-                        Log.FailedWritingSse(_logger, ex);
+                        Log.SseWriteError(_logger, ex);
                     }
                     if (!written) {
                         ImmutableInterlocked.Update(ref _connections, (connections) => connections.Remove(connection));
@@ -84,7 +84,7 @@ namespace KdSoft.MessageHub
                 }
                 catch (Exception ex) {
                     flushed = false;
-                    Log.FailedFlushingSse(_logger, ex);
+                    Log.SseFlushError(_logger, ex);
                 }
                 if (!flushed) {
                     ImmutableInterlocked.Update(ref _connections, (connections) => connections.Remove(connection));
@@ -125,7 +125,7 @@ namespace KdSoft.MessageHub
                 _processingTask = ProcessMessages();
                 _processingTask.ContinueWith((tsk) => {
                     if (tsk.IsFaulted) {
-                        Log.FailedProcessingSse(_logger, tsk.Exception);
+                        Log.ProcessSseMessagesError(_logger, tsk.Exception);
                     }
                 }, TaskContinuationOptions.ExecuteSynchronously);
             }
@@ -161,13 +161,13 @@ namespace KdSoft.MessageHub
             public static partial void EventPushed(ILogger logger, string sseEvent, string id, string subscriberId);
 
             [LoggerMessage(EventId = 21, Level = LogLevel.Error, Message = "Error writing to SSE connection")]
-            public static partial void FailedWritingSse(ILogger logger, Exception ex);
+            public static partial void SseWriteError(ILogger logger, Exception ex);
 
             [LoggerMessage(EventId = 22, Level = LogLevel.Error, Message = "Error flushing to SSE connection")]
-            public static partial void FailedFlushingSse(ILogger logger, Exception ex);
+            public static partial void SseFlushError(ILogger logger, Exception ex);
 
             [LoggerMessage(EventId = 23, Level = LogLevel.Error, Message = "Error processing SSE messages")]
-            public static partial void FailedProcessingSse(ILogger logger, Exception ex);
+            public static partial void ProcessSseMessagesError(ILogger logger, Exception ex);
         }
     }
 }

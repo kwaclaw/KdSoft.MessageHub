@@ -85,7 +85,7 @@ namespace KdSoft.MessageHub
                 if (posted)
                     Log.PostedToSse(_logger, topic, message.Correlation?.Sender, sub.SubscriberId);
                 else
-                    Log.FailedPostingToSse(_logger, topic, message.Correlation?.Sender, sub.SubscriberId);
+                    Log.PostToSseError(_logger, topic, message.Correlation?.Sender, sub.SubscriberId);
             }
 
             return writeResult;
@@ -174,11 +174,10 @@ namespace KdSoft.MessageHub
             public static partial void PostedToSse(ILogger logger, string topic, string? sender, string? subscriberId);
 
             [LoggerMessage(EventId = 18, Level = LogLevel.Error, Message = "Failed to post to '{Topic}': '{Sender}' -> '{SubscriberId}'")]
-            public static partial void FailedPostingToSse(ILogger logger, string topic, string? sender, string? subscriberId);
+            public static partial void PostToSseError(ILogger logger, string topic, string? sender, string? subscriberId);
 
             [LoggerMessage(EventId = 19, Level = LogLevel.Information, Message = "Sent to '{Topic}': '{Sender}' -> '{SubscriberId}'")]
             public static partial void SentToSse(ILogger logger, string topic, string? sender, string? subscriberId);
         }
-
     }
 }
