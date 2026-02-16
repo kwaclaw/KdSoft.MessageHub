@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
 using System.Text;
@@ -8,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub.Client
 {
-    public class MessageHubClient<P>(
+    public partial class MessageHubClient<P>(
         string topic,
         HubClientOptions options,
         IHttpClientFactory httpFactory,
@@ -63,7 +64,7 @@ namespace KdSoft.MessageHub.Client
                     default:
                         var defaultMsg = JsonSerializer.Deserialize<Message<P>>(bytes, _options.SerializerOptions);
                         if (defaultMsg is null) {
-                            _logger.LogWarning("Event data is empty {eventType}", eventType);
+                            Log.EventDataEmpty(_logger, eventType);
                         }
                         return new ParsedEvent(HubEventType.Default, defaultMsg);
                 }
@@ -84,30 +85,30 @@ namespace KdSoft.MessageHub.Client
                         break;
                     case HubEventType.SubscriberId:
                         if (string.IsNullOrEmpty(item.Data.SubscriberId)) {
-                            _logger.LogError("Received empty subscriber id in SubscriberId event.");
+                            Log.EventSubscriberIdEmpty(_logger);
                         }
                         else {
                             _options.SubscriberId = item.Data.SubscriberId;
                         }
                         break;
                     case HubEventType.Error:
-                        _logger.LogError("JSON error in SSE event: {eventData}", item.Data.RawMessage);
+                        Log.EventJsonError(_logger, item.Data.RawMessage);
                         break;
                     case HubEventType.Default:
                         try {
                             await HandleSseMessage(item.EventType, item.EventId, item.Data.Message, cancelToken).ConfigureAwait(false);
                         }
                         catch (Exception ex) {
-                            _logger.LogError(ex, "Error handling SSE event '{eventType}' with id '{eventId}'", item.EventType, item.EventId);
+                            Log.EventHandlingError(_logger, ex, item.EventType, item.EventId);
                         }
                         break;
                     default:
                         break;
                 }
-                _logger.LogInformation("Event processed: {eventType} : {eventId}", item.EventType, item.EventId);
+                Log.EventProcessed(_logger, item.EventType, item.EventId);
             }
 
-            _logger.LogInformation("Event stream finished for subscriber: {subscriberId}", _options.SubscriberId);
+            Log.EventStreamFinished(_logger, _options.SubscriberId);
         }
 
         /// <summary>
@@ -165,7 +166,7 @@ namespace KdSoft.MessageHub.Client
                 catch { }
 
                 if (rt.IsFaulted) {
-                    _logger.LogError(rt.Exception, "Error in SSE read task");
+                    Log.SseReadError(_logger, rt.Exception);
                 }
             }, cancelToken);
 
@@ -219,7 +220,7 @@ namespace KdSoft.MessageHub.Client
             var correlationId = message?.Correlation?.Id;
             var sender = message?.Correlation?.Sender;
             if ((correlationId is null) ^ (sender is null)) {
-                _logger.LogError("Invalid correlation data for '{event}': '{correlationId}', '{sender}'", eventType, correlationId, sender);
+                Log.InvalidCorrelationData(_logger, eventType, eventId, correlationId, sender);
                 return;
             }
 
@@ -233,11 +234,10 @@ namespace KdSoft.MessageHub.Client
             if (_requestHandlerMap.TryGetValue(eventType, out var method)) {
                 object? result;
                 try {
-                    //TODO should we pass cancelToken?
                     result = await method(message is null ? default : message.Payload, cancelToken);
                 }
                 catch (Exception ex) {
-                    _logger.LogError(ex, "Error executing request method '{event}', it must not throw exceptions.", eventType);
+                    Log.ExecuteSseRequestError(_logger, ex, eventType);
                     return;
                 }
 
@@ -247,14 +247,14 @@ namespace KdSoft.MessageHub.Client
                     try {
                         var response = await MakeCall(eventType, result, sender, correlationId, cancelToken).ConfigureAwait(false);
                         if (!response.IsSuccessStatusCode) {
-                            _logger.LogError("Failed to send response for request event '{event}' with correlation id '{correlationId}': {statusCode}", eventType, correlationId, response.StatusCode);
+                            Log.SseResponseCallError(_logger, eventType, correlationId, response.StatusCode);
                         }
                     }
                     catch (HttpRequestException hex) {
-                        _logger.LogError(hex, "Error handling request event '{event}': Could not contact.", eventType);
+                        Log.SendSseResponseHttpError(_logger, hex, eventType);
                     }
                     catch (Exception ex) {
-                        _logger.LogError(ex, "Error handling request event '{event}'", eventType);
+                        Log.SendSseResponseError(_logger, ex, eventType);
                     }
                 }
 
@@ -302,7 +302,7 @@ namespace KdSoft.MessageHub.Client
                 tcs.TrySetResult(result);
             }
             if (!_resolverMap.TryAdd(correlationId, resolve)) {
-                _logger.LogError("Could not add resolver for correlation id '{correlationId}'", correlationId);
+                Log.AddResolverError(_logger, correlationId);
                 throw new InvalidOperationException("Could not add resolver for return call.");
             }
 
@@ -312,11 +312,11 @@ namespace KdSoft.MessageHub.Client
                     response.EnsureSuccessStatusCode();
                 }
                 catch (HttpRequestException hex) {
-                    _logger.LogError(hex, "Could not contact server for call to subtopic '{subtopic}'", subtopic);
+                    Log.TopicCallHttpError(_logger, hex, subtopic);
                     throw;
                 }
                 catch (Exception ex) {
-                    _logger.LogError(ex, "Error calling server on subtopic '{subtopic}'", subtopic);
+                    Log.TopicCallError(_logger, ex, subtopic);
                     throw;
                 }
 
@@ -325,7 +325,7 @@ namespace KdSoft.MessageHub.Client
                 callCts.Token.Register(() => {
                     tcs.TrySetCanceled();
                     if (timeoutSource.IsCancellationRequested) {
-                        _logger.LogError("Timeout waiting for response from server on subtopic '{subtopic}'", subtopic);
+                        Log.TopicResponseTimeout(_logger, subtopic);
                     }
                     else {
                         timeoutSource.Cancel(); // cancel the timeout if the main token was cancelled
@@ -396,5 +396,66 @@ namespace KdSoft.MessageHub.Client
         }
 
         #endregion
+
+        /// <summary>
+        /// Provides structured logging methods for server-sent event (SSE) client operations, enabling consistent and
+        /// detailed event tracking and error reporting.
+        /// </summary>
+        /// <remarks>
+        /// Using these methods helps ensure consistent log formatting and improves performance by minimizing
+        /// unnecessary string formatting when the log level is disabled.</remarks>
+        /// <remarks>To sanitize log messages, use a properly configured <see cref="ILoggerProvider"/>.</remarks>
+        public static partial class Log
+        {
+            [LoggerMessage(EventId = 30, Level = LogLevel.Warning, Message = "Event data is empty {EventType}")]
+            public static partial void EventDataEmpty(ILogger logger, string eventType);
+
+            [LoggerMessage(EventId = 31, Level = LogLevel.Error, Message = "Received empty subscriber id in SubscriberId event.")]
+            public static partial void EventSubscriberIdEmpty(ILogger logger);
+
+            [LoggerMessage(EventId = 32, Level = LogLevel.Error, Message = "JSON error in SSE event: {EventData}")]
+            public static partial void EventJsonError(ILogger logger, string? eventData);
+
+            [LoggerMessage(EventId = 33, Level = LogLevel.Error, Message = "Error handling SSE event '{EventType}' with id '{EventId}'")]
+            public static partial void EventHandlingError(ILogger logger, Exception ex, string eventType, string? eventId);
+
+            [LoggerMessage(EventId = 34, Level = LogLevel.Information, Message = "Event processed: {EventType}-{EventId}")]
+            public static partial void EventProcessed(ILogger logger, string eventType, string? eventId);
+
+            [LoggerMessage(EventId = 35, Level = LogLevel.Information, Message = "Event stream finished for subscriber: {SubscriberId}")]
+            public static partial void EventStreamFinished(ILogger logger, string? subscriberId);
+
+            [LoggerMessage(EventId = 36, Level = LogLevel.Error, Message = "Error in SSE read task")]
+            public static partial void SseReadError(ILogger logger, Exception ex);
+
+            [LoggerMessage(EventId = 37, Level = LogLevel.Error, Message = "Invalid correlation data for '{EventType}-{EventId}': '{CorrelationId}', '{Sender}'")]
+            public static partial void InvalidCorrelationData(ILogger logger, string eventType, string? eventId, string? correlationId, string? sender);
+
+            [LoggerMessage(EventId = 38, Level = LogLevel.Error, Message = "Error executing request method '{EventType}', it must not throw exceptions.")]
+            public static partial void ExecuteSseRequestError(ILogger logger, Exception ex, string eventType);
+
+            [LoggerMessage(EventId = 39, Level = LogLevel.Error,
+                Message = "Error in response call for request '{EventType}' with correlation id '{CorrelationId}': {StatusCode}")]
+            public static partial void SseResponseCallError(ILogger logger, string eventType, string? correlationId, HttpStatusCode statusCode);
+
+            [LoggerMessage(EventId = 40, Level = LogLevel.Error, Message = "Error sending response to '{EventType}': Could not contact.")]
+            public static partial void SendSseResponseHttpError(ILogger logger, HttpRequestException ex, string eventType);
+
+            [LoggerMessage(EventId = 41, Level = LogLevel.Error, Message = "Error sending response to '{EventType}'")]
+            public static partial void SendSseResponseError(ILogger logger, Exception ex, string eventType);
+
+            [LoggerMessage(EventId = 42, Level = LogLevel.Error, Message = "Could not add resolver for correlation id '{CorrelationId}'")]
+            public static partial void AddResolverError(ILogger logger, string? correlationId);
+
+            [LoggerMessage(EventId = 43, Level = LogLevel.Error, Message = "Error making call to '{Subtopic}': Could not contact.")]
+            public static partial void TopicCallHttpError(ILogger logger, HttpRequestException ex, string subtopic);
+
+            [LoggerMessage(EventId = 44, Level = LogLevel.Error, Message = "Error making call to '{Subtopic}'")]
+            public static partial void TopicCallError(ILogger logger, Exception ex, string subtopic);
+
+            [LoggerMessage(EventId = 45, Level = LogLevel.Error, Message = "Timeout waiting for response from server on subtopic '{Subtopic}'")]
+            public static partial void TopicResponseTimeout(ILogger logger, string subtopic);
+
+        }
     }
 }
