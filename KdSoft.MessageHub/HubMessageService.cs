@@ -148,6 +148,14 @@ namespace KdSoft.MessageHub
         }
         */
 
+        /// <summary>
+        /// Provides strongly-typed logging methods for tracking Server-Sent Events (SSE) connection lifecycle events
+        /// and message delivery operations.
+        /// </summary>
+        /// <remarks>
+        /// Using these methods helps ensure consistent log formatting and improves performance by minimizing
+        /// unnecessary string formatting when the log level is disabled.</remarks>
+        /// <remarks>To sanitize log messages, use a properly configured <see cref="ILoggerProvider"/>.</remarks>
         public static partial class Log
         {
             [LoggerMessage(EventId = 13, Level = LogLevel.Information, Message = "Connected SSE: {SubscriberId}")]

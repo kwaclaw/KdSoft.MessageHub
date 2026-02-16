@@ -7,16 +7,12 @@ namespace KdSoft.MessageHub
 {
     [ApiController]
     [Route("[controller]/[action]/{**topic}")]
-    public abstract class HubController<M, S, T>: ControllerBase
+    public abstract class HubController<M, S, T>(HubMessageService<M, S, T> hubMessageService): ControllerBase
         where M : ServerSentEvent, new()
         where S : HubSubscription<M>
         where T : TopicBase<T>, new()
     {
-        protected readonly HubMessageService<M, S, T> _hubMessageService;
-
-        protected HubController(HubMessageService<M, S, T> hubMessageService) {
-            this._hubMessageService = hubMessageService;
-        }
+        protected readonly HubMessageService<M, S, T> _hubMessageService = hubMessageService;
 
         #region Server Events for SSE Client
 

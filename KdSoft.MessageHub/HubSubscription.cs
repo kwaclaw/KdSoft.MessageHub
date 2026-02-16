@@ -7,20 +7,16 @@ using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub
 {
-    public partial class HubSubscription<M>: SubscriptionBase<M> where M : ServerSentEvent
+    public partial class HubSubscription<M>(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout, ILogger<HubSubscription<M>> logger, Channel<M>? channel = default):
+        SubscriptionBase<M>(subscriberId, inactivityPeriod, isAbsoluteTimeout, channel) where M : ServerSentEvent
     {
-        protected readonly ILogger<HubSubscription<M>> _logger;
+        protected readonly ILogger<HubSubscription<M>> _logger = logger;
 
         int _isProcessing = 0;
         Task? _processingTask;
 
         protected int _eventId;
         protected ImmutableHashSet<HubConnection> _connections = [];
-
-        public HubSubscription(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout, ILogger<HubSubscription<M>> logger, Channel<M>? channel = default)
-            : base(subscriberId, inactivityPeriod, isAbsoluteTimeout, channel) {
-            this._logger = logger;
-        }
 
         public override bool TryWriteMessage(M msg) {
             var newEventId = Interlocked.Increment(ref _eventId);
@@ -152,6 +148,13 @@ namespace KdSoft.MessageHub
             return await clientConnection.CompletedTask;
         }
 
+        /// <summary>
+        /// Provides strongly-typed logging methods for server-sent events (SSE) operations and error handling.
+        /// </summary>
+        /// <remarks>
+        /// Using these methods helps ensure consistent log formatting and improves performance by minimizing
+        /// unnecessary string formatting when the log level is disabled.</remarks>
+        /// <remarks>To sanitize log messages, use a properly configured <see cref="ILoggerProvider"/>.</remarks>
         public static partial class Log
         {
             [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Pushed Server Sent Event: {SseEvent}:{Id} -> {SubscriberId}")]
