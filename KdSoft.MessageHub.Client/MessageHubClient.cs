@@ -8,14 +8,20 @@ using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub.Client
 {
-    public class MessageHubClient<P>
+    public class MessageHubClient<P>(
+        string topic,
+        HubClientOptions options,
+        IHttpClientFactory httpFactory,
+        ILogger<MessageHubClient<P>> logger,
+        string httpClientName = MessageHubClient<P>.DefaultHttpClientName
+    )
     {
         public const string DefaultHttpClientName = "MessageHubClient";
 
-        readonly string _topic;
-        readonly HubClientOptions _options;
-        readonly IHttpClientFactory _httpFactory;
-        readonly ILogger<MessageHubClient<P>> _logger;
+        readonly string _topic = topic.Trim('/');
+        readonly HubClientOptions _options = options;
+        readonly IHttpClientFactory _httpFactory = httpFactory;
+        readonly ILogger<MessageHubClient<P>> _logger = logger;
         readonly ConcurrentDictionary<string, Action<P?>> _resolverMap = new();
         readonly ConcurrentDictionary<string, Func<P?, CancellationToken, Task<object?>>> _requestHandlerMap = new();
         readonly Lock _syncObj = new();
@@ -23,21 +29,7 @@ namespace KdSoft.MessageHub.Client
         CancellationTokenSource? _cts;
         int _correlationId = 0;
 
-        public string HttpClientName { get; }
-
-        public MessageHubClient(
-            string topic,
-            HubClientOptions options,
-            IHttpClientFactory httpFactory,
-            ILogger<MessageHubClient<P>> logger,
-            string httpClientName = DefaultHttpClientName
-        ) {
-            this._topic = topic.Trim('/');
-            this._options = options;
-            this._httpFactory = httpFactory;
-            this._logger = logger;
-            this.HttpClientName = httpClientName;
-        }
+        public string HttpClientName { get; } = httpClientName;
 
         enum HubEventType
         {
@@ -82,7 +74,7 @@ namespace KdSoft.MessageHub.Client
         }
 
         async Task ReadEvents(Stream stream, CancellationToken cancelToken) {
-            await foreach (SseItem<ParsedEvent> item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cancelToken)) {
+            await foreach (var item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cancelToken)) {
                 switch (item.Data.EventType) {
                     case HubEventType.KeepAlive:
                         // ignore
@@ -175,7 +167,7 @@ namespace KdSoft.MessageHub.Client
                 if (rt.IsFaulted) {
                     _logger.LogError(rt.Exception, "Error in SSE read task");
                 }
-            });
+            }, cancelToken);
 
             return eventTask;
         }
@@ -233,7 +225,7 @@ namespace KdSoft.MessageHub.Client
 
             if (correlationId is not null) {
                 if (_resolverMap.TryRemove(correlationId, out var resolve)) {
-                    resolve(message is null ? default(P) : message.Payload);
+                    resolve(message is null ? default : message.Payload);
                     return;
                 }
             }
@@ -242,7 +234,7 @@ namespace KdSoft.MessageHub.Client
                 object? result;
                 try {
                     //TODO should we pass cancelToken?
-                    result = await method(message is null ? default(P) : message.Payload, cancelToken);
+                    result = await method(message is null ? default : message.Payload, cancelToken);
                 }
                 catch (Exception ex) {
                     _logger.LogError(ex, "Error executing request method '{event}', it must not throw exceptions.", eventType);
@@ -306,9 +298,9 @@ namespace KdSoft.MessageHub.Client
             var tcs = new TaskCompletionSource<P?>();
             var correlationId = $"{_options.SubscriberId}:{Interlocked.Increment(ref _correlationId)}";
 
-            Action<P?> resolve = result => {
+            void resolve(P? result) {
                 tcs.TrySetResult(result);
-            };
+            }
             if (!_resolverMap.TryAdd(correlationId, resolve)) {
                 _logger.LogError("Could not add resolver for correlation id '{correlationId}'", correlationId);
                 throw new InvalidOperationException("Could not add resolver for return call.");
@@ -386,9 +378,7 @@ namespace KdSoft.MessageHub.Client
             if (string.IsNullOrWhiteSpace(methodName)) {
                 throw new ArgumentException("Method name cannot be null or whitespace.", nameof(methodName));
             }
-            if (method is null) {
-                throw new ArgumentNullException(nameof(method));
-            }
+            ArgumentNullException.ThrowIfNull(method);
             return _requestHandlerMap.TryAdd(methodName, method);
         }
 
