@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub
 {
-    public class HubMessageService<M, S, T>
+    public partial class HubMessageService<M, S, T>
         where M : ServerSentEvent, new()
         where S : HubSubscription<M>
         where T : TopicBase<T>, new()
@@ -40,10 +40,10 @@ namespace KdSoft.MessageHub
             }
 
             if (string.IsNullOrEmpty(lastEventId)) {
-                LogConnectedSse(_logger, WebUtility.UrlEncode(subscriberId), default!);
+                Log.ConnectedSse(_logger, subscriberId);
             }
             else {
-                LogReconnectedSse(_logger, WebUtility.UrlEncode(subscriberId), WebUtility.UrlEncode(lastEventId), default!);
+                Log.ReconnectedSse(_logger, subscriberId, lastEventId);
             }
 
             var (inactivityPeriod, isAbsoluteTimeout) = GetInactivityPeriod(topic);
@@ -54,9 +54,9 @@ namespace KdSoft.MessageHub
 
             var finished = await clientConnectionTask.ConfigureAwait(false);
             if (finished)
-                LogFinishedSse(_logger, WebUtility.UrlEncode(subscriberId), default!);
+                Log.FinishedSse(_logger, subscriberId);
             else
-                LogCancelledSse(_logger, WebUtility.UrlEncode(subscriberId), default!);
+                Log.CancelledSse(_logger, subscriberId);
         }
 
         /// <summary>
@@ -82,7 +82,10 @@ namespace KdSoft.MessageHub
             var writeResult = _topicManager.TryWriteMessage<P>(topic, message, exact, subscriberId);
 
             foreach (var (sub, posted) in writeResult) {
-                LogPostedTo(_logger, posted, WebUtility.UrlEncode(topic), WebUtility.UrlEncode(message.Correlation?.Sender), WebUtility.UrlEncode(sub.SubscriberId), default!);
+                if (posted)
+                    Log.PostedToSse(_logger, topic, message.Correlation?.Sender, sub.SubscriberId);
+                else
+                    Log.FailedPostingToSse(_logger, topic, message.Correlation?.Sender, sub.SubscriberId);
             }
 
             return writeResult;
@@ -98,37 +101,8 @@ namespace KdSoft.MessageHub
         /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
         public async Task Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
             var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, subscriberId).ConfigureAwait(false);
-            LogSentTo(_logger, WebUtility.UrlEncode(topic), WebUtility.UrlEncode(message.Correlation?.Sender), WebUtility.UrlEncode(subscriberId), default!);
+            Log.SentToSse(_logger, topic, message.Correlation?.Sender, subscriberId);
         }
-
-        #region Logging delegates
-
-        static readonly Action<ILogger, string?, Exception> LogConnectedSse = LoggerMessage.Define<string?>(
-            LogLevel.Information,
-            new EventId(13),
-            "Connected SSE: {subscriberId}");
-        static readonly Action<ILogger, string?, string?, Exception> LogReconnectedSse = LoggerMessage.Define<string?, string?>(
-            LogLevel.Information,
-            new EventId(14),
-            "Reconnected SSE: {subscriberId} - Last event id: {lastEventId}");
-        static readonly Action<ILogger, string, Exception> LogFinishedSse = LoggerMessage.Define<string>(
-            LogLevel.Information,
-            new EventId(15),
-            "Finished SSE connection: {subscriberId}");
-        static readonly Action<ILogger, string, Exception> LogCancelledSse = LoggerMessage.Define<string>(
-            LogLevel.Information,
-            new EventId(16),
-            "Cancelled SSE connection: {subscriberId}");
-        static readonly Action<ILogger, bool, string, string?, string?, Exception> LogPostedTo = LoggerMessage.Define<bool, string, string?, string?>(
-            LogLevel.Information,
-            new EventId(17),
-            "{posted ? \"Posted to\" : \"Failed to post to\"} '{topic}': '{sender}' -> '{subscriberId}'");
-        static readonly Action<ILogger, string, string?, string?, Exception> LogSentTo = LoggerMessage.Define<string, string?, string?>(
-            LogLevel.Information,
-            new EventId(18),
-            "Sent to '{topic}': '{sender}' -> '{subscriberId}'");
-
-        #endregion
 
         //TODO : add an API to make an async call from server to client: Post message (SSE), receive response (HTTP), complete Task
         //TODO add CallClientAsync(Request<T> request, [CallerMemberName] string eventName = nameof(T))
@@ -173,6 +147,44 @@ namespace KdSoft.MessageHub
             return tcs.TrySetException(error);
         }
         */
+
+        public static partial class Log
+        {
+            [LoggerMessage(EventId = 13, Level = LogLevel.Information,
+                Message = "Connected SSE: {SubscriberId}"
+            )]
+            public static partial void ConnectedSse(ILogger logger, string? subscriberId);
+
+            [LoggerMessage(EventId = 14, Level = LogLevel.Information,
+                Message = "Reconnected SSE: {SubscriberId} - Last event id: {LastEventId}"
+            )]
+            public static partial void ReconnectedSse(ILogger logger, string? subscriberId, string? lastEventId);
+
+            [LoggerMessage(EventId = 15, Level = LogLevel.Information,
+                Message = "Finished SSE connection: {SubscriberId}"
+            )]
+            public static partial void FinishedSse(ILogger logger, string subscriberId);
+
+            [LoggerMessage(EventId = 16, Level = LogLevel.Information,
+                Message = "Cancelled SSE connection: {SubscriberId}"
+            )]
+            public static partial void CancelledSse(ILogger logger, string subscriberId);
+
+            [LoggerMessage(EventId = 17, Level = LogLevel.Information,
+                Message = "Posted to '{Topic}': '{Sender}' -> '{SubscriberId}'"
+            )]
+            public static partial void PostedToSse(ILogger logger, string topic, string? sender, string? subscriberId);
+
+            [LoggerMessage(EventId = 18, Level = LogLevel.Error,
+                Message = "Failed to post to '{Topic}': '{Sender}' -> '{SubscriberId}'"
+            )]
+            public static partial void FailedPostingToSse(ILogger logger, string topic, string? sender, string? subscriberId);
+
+            [LoggerMessage(EventId = 19, Level = LogLevel.Information,
+                Message = "Sent to '{Topic}': '{Sender}' -> '{SubscriberId}'"
+            )]
+            public static partial void SentToSse(ILogger logger, string topic, string? sender, string? subscriberId);
+        }
 
     }
 }

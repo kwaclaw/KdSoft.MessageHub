@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub
 {
-    public class HubSubscription<M>: SubscriptionBase<M> where M : ServerSentEvent
+    public partial class HubSubscription<M>: SubscriptionBase<M> where M : ServerSentEvent
     {
         protected readonly ILogger<HubSubscription<M>> _logger;
 
@@ -68,19 +68,14 @@ namespace KdSoft.MessageHub
                     }
                     catch (Exception ex) {
                         written = false;
-                        LogWritingSseError(_logger, ex);
+                        Log.FailedWritingSse(_logger, ex);
                     }
                     if (!written) {
                         ImmutableInterlocked.Update(ref _connections, (connections) => connections.Remove(connection));
                     }
                 }
 
-                LogPushedEvent(_logger,
-                    string.IsNullOrWhiteSpace(sse.Event) ? "Untyped" : WebUtility.UrlEncode(sse.Event),
-                    WebUtility.UrlEncode(sse.Id ?? ""),
-                    WebUtility.UrlEncode(SubscriberId),
-                    default!
-                );
+                Log.EventPushed(_logger, string.IsNullOrWhiteSpace(sse.Event) ? "Untyped" : sse.Event, sse.Id ?? "", SubscriberId);
             }
 
 
@@ -93,7 +88,7 @@ namespace KdSoft.MessageHub
                 }
                 catch (Exception ex) {
                     flushed = false;
-                    LogFlushingSseError(_logger, ex);
+                    Log.FailedFlushingSse(_logger, ex);
                 }
                 if (!flushed) {
                     ImmutableInterlocked.Update(ref _connections, (connections) => connections.Remove(connection));
@@ -134,7 +129,7 @@ namespace KdSoft.MessageHub
                 _processingTask = ProcessMessages();
                 _processingTask.ContinueWith((tsk) => {
                     if (tsk.IsFaulted) {
-                        LogProcessingSseError(_logger, tsk.Exception);
+                        Log.FailedProcessingSse(_logger, tsk.Exception);
                     }
                 }, TaskContinuationOptions.ExecuteSynchronously);
             }
@@ -157,26 +152,27 @@ namespace KdSoft.MessageHub
             return await clientConnection.CompletedTask;
         }
 
-        #region Logging delegates
+        public static partial class Log
+        {
+            [LoggerMessage(EventId = 20, Level = LogLevel.Information,
+                Message = "Pushed Server Sent Event: {SseEvent}:{Id} -> {SubscriberId}"
+            )]
+            public static partial void EventPushed(ILogger logger, string sseEvent, string id, string subscriberId);
 
-        static readonly Action<ILogger, string, string, string, Exception> LogPushedEvent = LoggerMessage.Define<string, string, string>(
-            LogLevel.Information,
-            new EventId(20),
-            "Pushed Server Sent Event: {event}:{id} -> {subscriberId}");
-        static readonly Action<ILogger, Exception> LogWritingSseError = LoggerMessage.Define(
-            LogLevel.Error,
-            new EventId(21),
-            "Error writing to SSE connection");
-        static readonly Action<ILogger, Exception> LogFlushingSseError = LoggerMessage.Define(
-            LogLevel.Error,
-            new EventId(22),
-            "Error flushing SSE connection");
-        static readonly Action<ILogger, Exception> LogProcessingSseError = LoggerMessage.Define(
-            LogLevel.Error,
-            new EventId(23),
-            "Error processing SSE messages");
+            [LoggerMessage(EventId = 21, Level = LogLevel.Error,
+                Message = "Error writing to SSE connection"
+            )]
+            public static partial void FailedWritingSse(ILogger logger, Exception ex);
 
-        #endregion
+            [LoggerMessage(EventId = 22, Level = LogLevel.Error,
+                Message = "Error flushing to SSE connection"
+            )]
 
+            public static partial void FailedFlushingSse(ILogger logger, Exception ex);
+            [LoggerMessage(EventId = 23, Level = LogLevel.Error,
+                Message = "Error processing SSE messages"
+            )]
+            public static partial void FailedProcessingSse(ILogger logger, Exception ex);
+        }
     }
 }
