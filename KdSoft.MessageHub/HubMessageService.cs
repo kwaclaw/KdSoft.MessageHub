@@ -100,7 +100,7 @@ namespace KdSoft.MessageHub
         /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
         /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
         public async Task Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
-            var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, subscriberId).ConfigureAwait(false);
+            _ = await _topicManager.WriteMessageAsync<P>(topic, message, exact, subscriberId).ConfigureAwait(false);
             Log.SentToSse(_logger, topic, message.Correlation?.Sender, subscriberId);
         }
 
@@ -150,39 +150,25 @@ namespace KdSoft.MessageHub
 
         public static partial class Log
         {
-            [LoggerMessage(EventId = 13, Level = LogLevel.Information,
-                Message = "Connected SSE: {SubscriberId}"
-            )]
+            [LoggerMessage(EventId = 13, Level = LogLevel.Information, Message = "Connected SSE: {SubscriberId}")]
             public static partial void ConnectedSse(ILogger logger, string? subscriberId);
 
-            [LoggerMessage(EventId = 14, Level = LogLevel.Information,
-                Message = "Reconnected SSE: {SubscriberId} - Last event id: {LastEventId}"
-            )]
+            [LoggerMessage(EventId = 14, Level = LogLevel.Information, Message = "Reconnected SSE: {SubscriberId} - Last event id: {LastEventId}")]
             public static partial void ReconnectedSse(ILogger logger, string? subscriberId, string? lastEventId);
 
-            [LoggerMessage(EventId = 15, Level = LogLevel.Information,
-                Message = "Finished SSE connection: {SubscriberId}"
-            )]
+            [LoggerMessage(EventId = 15, Level = LogLevel.Information, Message = "Finished SSE connection: {SubscriberId}")]
             public static partial void FinishedSse(ILogger logger, string subscriberId);
 
-            [LoggerMessage(EventId = 16, Level = LogLevel.Information,
-                Message = "Cancelled SSE connection: {SubscriberId}"
-            )]
+            [LoggerMessage(EventId = 16, Level = LogLevel.Information, Message = "Cancelled SSE connection: {SubscriberId}")]
             public static partial void CancelledSse(ILogger logger, string subscriberId);
 
-            [LoggerMessage(EventId = 17, Level = LogLevel.Information,
-                Message = "Posted to '{Topic}': '{Sender}' -> '{SubscriberId}'"
-            )]
+            [LoggerMessage(EventId = 17, Level = LogLevel.Information, Message = "Posted to '{Topic}': '{Sender}' -> '{SubscriberId}'")]
             public static partial void PostedToSse(ILogger logger, string topic, string? sender, string? subscriberId);
 
-            [LoggerMessage(EventId = 18, Level = LogLevel.Error,
-                Message = "Failed to post to '{Topic}': '{Sender}' -> '{SubscriberId}'"
-            )]
+            [LoggerMessage(EventId = 18, Level = LogLevel.Error, Message = "Failed to post to '{Topic}': '{Sender}' -> '{SubscriberId}'")]
             public static partial void FailedPostingToSse(ILogger logger, string topic, string? sender, string? subscriberId);
 
-            [LoggerMessage(EventId = 19, Level = LogLevel.Information,
-                Message = "Sent to '{Topic}': '{Sender}' -> '{SubscriberId}'"
-            )]
+            [LoggerMessage(EventId = 19, Level = LogLevel.Information, Message = "Sent to '{Topic}': '{Sender}' -> '{SubscriberId}'")]
             public static partial void SentToSse(ILogger logger, string topic, string? sender, string? subscriberId);
         }
 

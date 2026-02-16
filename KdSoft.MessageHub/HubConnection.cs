@@ -5,16 +5,11 @@ using Microsoft.Net.Http.Headers;
 
 namespace KdSoft.MessageHub
 {
-    public class HubConnection
+    public class HubConnection(HttpResponse response, CancellationToken connectionToken)
     {
-        readonly HttpResponse _response;
-        readonly CancellationTokenSource _cancelTokenSource;
+        readonly HttpResponse _response = response;
+        readonly CancellationTokenSource _cancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(connectionToken);
         readonly TaskCompletionSource<bool> _completedTask = new();
-
-        public HubConnection(HttpResponse respone, CancellationToken connectionToken) {
-            this._response = respone;
-            this._cancelTokenSource = CancellationTokenSource.CreateLinkedTokenSource(connectionToken);
-        }
 
         public HttpResponse Response => _response;
         public CancellationToken CancelToken => _cancelTokenSource.Token;

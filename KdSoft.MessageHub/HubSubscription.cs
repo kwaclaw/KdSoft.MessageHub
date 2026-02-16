@@ -154,24 +154,16 @@ namespace KdSoft.MessageHub
 
         public static partial class Log
         {
-            [LoggerMessage(EventId = 20, Level = LogLevel.Information,
-                Message = "Pushed Server Sent Event: {SseEvent}:{Id} -> {SubscriberId}"
-            )]
+            [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Pushed Server Sent Event: {SseEvent}:{Id} -> {SubscriberId}")]
             public static partial void EventPushed(ILogger logger, string sseEvent, string id, string subscriberId);
 
-            [LoggerMessage(EventId = 21, Level = LogLevel.Error,
-                Message = "Error writing to SSE connection"
-            )]
+            [LoggerMessage(EventId = 21, Level = LogLevel.Error, Message = "Error writing to SSE connection")]
             public static partial void FailedWritingSse(ILogger logger, Exception ex);
 
-            [LoggerMessage(EventId = 22, Level = LogLevel.Error,
-                Message = "Error flushing to SSE connection"
-            )]
-
+            [LoggerMessage(EventId = 22, Level = LogLevel.Error, Message = "Error flushing to SSE connection")]
             public static partial void FailedFlushingSse(ILogger logger, Exception ex);
-            [LoggerMessage(EventId = 23, Level = LogLevel.Error,
-                Message = "Error processing SSE messages"
-            )]
+
+            [LoggerMessage(EventId = 23, Level = LogLevel.Error, Message = "Error processing SSE messages")]
             public static partial void FailedProcessingSse(ILogger logger, Exception ex);
         }
     }
