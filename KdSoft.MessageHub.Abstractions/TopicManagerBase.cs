@@ -66,7 +66,7 @@ namespace KdSoft.MessageHub.Abstractions
         public IEnumerable<S> GetExactSubscriptions(string[] topicBits) {
             var topicNode = _topics.Find(topicBits);
             if (topicNode?.Value is null)
-                return Enumerable.Empty<S>();
+                return [];
             return GetSubscriptions(topicNode.Value);
         }
 
@@ -169,9 +169,7 @@ namespace KdSoft.MessageHub.Abstractions
         public S SubscribeTopic(string topic, string subscriberId, TimeSpan? inactivityPeriod = null, bool? isAbsoluteTimeout = null) {
             var subscription = _subscriptionManager.ActivateSubscription(subscriberId, inactivityPeriod, isAbsoluteTimeout);
             var topicNode = _topics.MoveToNode(topic);
-            if (topicNode.Value is null) {
-                topicNode.Value = TopicBase<T>.Create(topic);
-            }
+            topicNode.Value ??= TopicBase<T>.Create(topic);
             topicNode.Value.AddSubscription(subscriberId);
             return subscription;
         }

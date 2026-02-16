@@ -13,8 +13,9 @@ namespace KdSoft.MessageHub.Abstractions
         }
 
         public static T Create(string topic) {
-            var result = new T();
-            result.TopicPath = topic;
+            var result = new T {
+                TopicPath = topic
+            };
             return result;
         }
 
