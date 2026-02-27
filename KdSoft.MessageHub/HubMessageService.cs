@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using KdSoft.MessageHub.Abstractions;
 using KdSoft.MessageHub.Shared;
@@ -15,12 +16,22 @@ namespace KdSoft.MessageHub
         where T : TopicBase<T>, new()
     {
         protected readonly HubTopicManager<M, S, T> _topicManager;
+        protected readonly ConcurrentDictionary<string, TaskCompletionsHolder> _callCompletionMap = new();
         protected readonly ILogger _logger;
+        protected int _correlationId = 0;
 
         protected HubMessageService(HubTopicManager<M, S, T> topicManager, ILogger logger) {
             this._topicManager = topicManager;
             this._logger = logger;
         }
+
+        static string CreateSubscriberId() {
+            Span<byte> bytes = stackalloc byte[16];
+            var subscriberGuid = Guid.NewGuid();
+            MemoryMarshal.Write(bytes, in subscriberGuid);
+            return WebEncoders.Base64UrlEncode(bytes);
+        }
+        public string SubscriberId { get; } = CreateSubscriberId();
 
         /// <summary>
         /// Starts a server-sent event (SSE) message event stream for the given topic and subscriber.
@@ -99,54 +110,153 @@ namespace KdSoft.MessageHub
         /// <param name="message">Message to send.</param>
         /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
         /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
-        public async Task Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
-            _ = await _topicManager.WriteMessageAsync<P>(topic, message, exact, subscriberId).ConfigureAwait(false);
+        public async Task<List<S>> Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
+            var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, subscriberId).ConfigureAwait(false);
             Log.SentToSse(_logger, topic, message.Correlation?.Sender, subscriberId);
+            return writeResult;
         }
 
-        //TODO : add an API to make an async call from server to client: Post message (SSE), receive response (HTTP), complete Task
-        //TODO add CallClientAsync(Request<T> request, [CallerMemberName] string eventName = nameof(T))
-        //     Hub/Server makes RPC call to SSE client
-        /*
-        public Task<string> CallClientAsync(M evt, CancellationToken cancelToken) {
-            if (!_channel.Writer.TryWrite(evt))
-                throw new InvalidOperationException("Could not post event.");
+        /// <summary>
+        /// Sends a message to the specified topic and asynchronously returns a list of subscribers that received the message.
+        /// </summary>
+        /// <remarks>This method is asynchronous and may take time to complete depending on the underlying
+        /// message handling implementation. The returned list may be empty if no subscribers match the specified
+        /// criteria.</remarks>
+        /// <typeparam name="P"></typeparam>
+        /// <param name="topic">The name of the topic to which the message will be sent.</param>
+        /// <param name="requestMessage">The payload of the message to send. This can be any object, or null if no payload is required.</param>
+        /// <param name="exact">true to send the message only to subscribers whose topic matches exactly; otherwise, false to allow partial
+        /// or pattern-based matches.</param>
+        /// <param name="recipient">An optional identifier specifying a single recipient. If provided, the message is sent only to this
+        /// recipient; otherwise, it is sent to all matching subscribers.</param>
+        /// <returns>A list of subscribers that received the message, represented by their subscriber identifiers.</returns>
+        public async Task<List<S>> VoidCallAsync<P>(string topic, P? requestMessage, bool exact, string? recipient = null) {
+            var message = new Message<P> {
+                Payload = requestMessage
+            };
+            var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipient).ConfigureAwait(false);
+            Log.VoidCall(_logger, topic, writeResult.Select(s => s.SubscriberId));
+            return writeResult;
+        }
 
-            cancelToken.Register(() => {
-                TaskCompletionSource<string>? tcsToCancel;
-                lock (_syncObj) {
-                    if (!_pendingResponses.Remove(evt.Id, out tcsToCancel)) {
-                        return;
-                    }
+        protected class TaskCompletionsHolder(ImmutableDictionary<string, TaskCompletionSource<object?>> value)
+        {
+            public ImmutableDictionary<string, TaskCompletionSource<object?>> Value { get; set; } = value;
+        }
+
+        /// <summary>
+        /// Initiates an asynchronous return call to all subscribers of the specified topic, sending a request message
+        /// and preparing to receive responses from each subscriber within the given timeout period.
+        /// </summary>
+        /// <remarks>Each TaskCompletionSource in the returned dictionary can be awaited to receive the
+        /// corresponding subscriber's response or observe a timeout. If no subscribers are available, the returned
+        /// dictionary will be empty.</remarks>
+        /// <typeparam name="P">The type of the request message to be sent to the subscribers.</typeparam>
+        /// <param name="topic">The name of the topic to which the request message is published.</param>
+        /// <param name="requestMessage">The request message to send to subscribers. This value can be null if no payload is required.</param>
+        /// <param name="exact">true to send the message only to subscribers that exactly match the topic; otherwise, false to include
+        /// subscribers of related topics.</param>
+        /// <param name="recipient">An optional identifier specifying a particular recipient. If null, the message is sent to all matching
+        /// subscribers.</param>
+        /// <param name="responseTimeout">The maximum duration to wait for responses from subscribers before canceling the operation.</param>
+        /// <returns>A dictionary mapping subscriber identifiers to TaskCompletionSource objects, each representing the pending
+        /// response from a subscriber.</returns>
+        /// <exception cref="InvalidOperationException">Thrown if the method is unable to register the return call for response tracking.</exception>
+        public async Task<ImmutableDictionary<string, TaskCompletionSource<object?>>> ReturnCallAsync<P>(string topic, P? requestMessage, bool exact, string? recipient = null, TimeSpan responseTimeout = default) {
+            var correlationId = $"{SubscriberId}:{Interlocked.Increment(ref _correlationId)}";
+
+            var tcsHolder = new TaskCompletionsHolder([]);
+            if (!_callCompletionMap.TryAdd(correlationId, tcsHolder)) {
+                throw new InvalidOperationException("Could not add resolvers for return call.");
+            }
+
+            try {
+                var message = new Message<P> {
+                    Correlation = new Correlation {
+                        Id = correlationId,
+                        Sender = SubscriberId
+                    },
+                    Payload = requestMessage
+                };
+
+                var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipient).ConfigureAwait(false);
+                var builder = ImmutableDictionary.CreateBuilder<string, TaskCompletionSource<object?>>();
+                foreach (var subscriber in writeResult) {
+                    var tcs = new TaskCompletionSource<object?>();
+                    builder.Add(new KeyValuePair<string, TaskCompletionSource<object?>>(subscriber.SubscriberId, tcs));
                 }
-                tcsToCancel.TrySetCanceled();
-            });
+                tcsHolder.Value = builder.ToImmutable();
+                Log.ReturnCall(_logger, topic, writeResult.Select(s => s.SubscriberId));
 
-            lock (_syncObj) {
-                var tcs = new TaskCompletionSource<string>();
-                _pendingResponses.Add(evt.Id, tcs);
-                return tcs.Task;
+                using var timeoutSource = new CancellationTokenSource(responseTimeout);
+                timeoutSource.Token.Register(() => {
+                    foreach (var entry in tcsHolder.Value) {
+                        if (entry.Value.TrySetCanceled()) {
+                            Log.TimedoutReturnCall(_logger, topic, entry.Key);
+                        }
+                    }
+                });
+
+                return tcsHolder.Value;
+            }
+            finally {
+                // schedule cleanup of the TaskCompletionSources after all of them have completed, either by success, failure or timeout
+                var resolverTasks = tcsHolder.Value.Select(entry => entry.Value.Task);
+                _ = Task.WhenAll(resolverTasks).ContinueWith(rt => {
+                    _callCompletionMap.TryRemove(correlationId, out _);
+                }, TaskContinuationOptions.ExecuteSynchronously);
             }
         }
 
-        public bool CompleteAsyncClientCall(string eventId, string responseJson) {
-            TaskCompletionSource<string>? tcs;
-            lock (_syncObj) {
-                if (!_pendingResponses.Remove(eventId, out tcs))
-                    return false;
+        /// <summary>
+        /// Attempts to complete a pending return call for the specified correlation by setting the result on the
+        /// associated task.
+        /// </summary>
+        /// <remarks>This method only completes the call if a matching TaskCompletionSource exists for both the
+        /// correlation ID and sender. If no such entry is found, the method returns false and no result is set.
+        /// All pending calls are eventually cleaned up by the completion logic in ReturnCallAsync.</remarks>
+        /// <param name="correlation">The correlation information that uniquely identifies the call and its sender.</param>
+        /// <param name="result">The result to set for the pending call. This value can be null if no result is available.</param>
+        /// <returns>true if the return call was successfully completed; otherwise, false.</returns>
+        public bool CompleteReturnCall(Correlation correlation, object? result) {
+            if (!_callCompletionMap.TryGetValue(correlation.Id, out var tcsHolder)) {
+                return false;
             }
-            return tcs.TrySetResult(responseJson);
+            // we dont need to remove the TaskCompletionSources, because all of them will terminate, either
+            // by success, failure or timeout, and then the finally clause in ReturnCallAsync will clean them up
+            if (tcsHolder.Value.TryGetValue(correlation.Sender, out var tcs)) {
+                tcs.TrySetResult(result);
+                Log.CompletedReturnCall(_logger, correlation.Id, correlation.Sender);
+                return true;
+            }
+            return false;
         }
 
-        public bool FailAsyncClientCall(string eventId, Exception error) {
-            TaskCompletionSource<string>? tcs;
-            lock (_syncObj) {
-                if (!_pendingResponses.Remove(eventId, out tcs))
-                    return false;
+        /// <summary>
+        /// Attempts to set an exception on the pending return call associated with the specified correlation identifier
+        /// and sender.
+        /// </summary>
+        /// <remarks>This method checks for an active TaskCompletionSource matching the provided
+        /// correlation identifier and sender. If found, it sets the specified exception, causing the awaiting task to
+        /// complete with an error. If no matching pending call exists, the method returns false and no action is taken.
+        /// All pending calls are eventually cleaned up by the completion logic in ReturnCallAsync.</remarks>
+        /// <param name="correlation">The correlation information that uniquely identifies the call and its sender.</param>
+        /// <param name="error">The exception to set on the corresponding pending return call. This exception will be propagated to the
+        /// awaiting task.</param>
+        /// <returns>true if the exception was successfully set on the pending return call; otherwise, false.</returns>
+        public bool FailReturnCall(Correlation correlation, Exception error) {
+            if (!_callCompletionMap.TryGetValue(correlation.Id, out var tcsHolder)) {
+                return false;
             }
-            return tcs.TrySetException(error);
+            // we dont need to remove the TaskCompletionSources, because all of them will terminate, either
+            // by success, failure or timeout, and then the finally clause in ReturnCallAsync will clean them up
+            if (tcsHolder.Value.TryGetValue(correlation.Sender, out var tcs)) {
+                tcs.TrySetException(error);
+                Log.FailedReturnCall(_logger, correlation.Id, correlation.Sender);
+                return true;
+            }
+            return false;
         }
-        */
 
         /// <summary>
         /// Provides strongly-typed logging methods for tracking Server-Sent Events (SSE) connection lifecycle events
@@ -178,6 +288,21 @@ namespace KdSoft.MessageHub
 
             [LoggerMessage(EventId = 19, Level = LogLevel.Information, Message = "Sent to '{Topic}': '{Sender}' -> '{SubscriberId}'")]
             public static partial void SentToSse(ILogger logger, string topic, string? sender, string? subscriberId);
+
+            [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Server Void Call to '{Topic}': -> '{SubscriberIds}'")]
+            public static partial void VoidCall(ILogger logger, string topic, IEnumerable<string> subscriberIds);
+
+            [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "Server Return Call to '{Topic}': -> '{SubscriberIds}'")]
+            public static partial void ReturnCall(ILogger logger, string topic, IEnumerable<string> subscriberIds);
+
+            [LoggerMessage(EventId = 22, Level = LogLevel.Information, Message = "Completed Return Call to '{Topic}' from '{SubscriberId}'")]
+            public static partial void CompletedReturnCall(ILogger logger, string topic, string subscriberId);
+
+            [LoggerMessage(EventId = 23, Level = LogLevel.Information, Message = "Failed Return Call to '{Topic}' from '{SubscriberId}'")]
+            public static partial void FailedReturnCall(ILogger logger, string topic, string subscriberId);
+
+            [LoggerMessage(EventId = 24, Level = LogLevel.Information, Message = "Timed out Return Call to '{Topic}' from '{SubscriberId}'")]
+            public static partial void TimedoutReturnCall(ILogger logger, string topic, string subscriberId);
         }
     }
 }

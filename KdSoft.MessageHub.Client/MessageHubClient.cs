@@ -455,7 +455,6 @@ namespace KdSoft.MessageHub.Client
 
             [LoggerMessage(EventId = 45, Level = LogLevel.Error, Message = "Timeout waiting for response from server on subtopic '{Subtopic}'")]
             public static partial void TopicResponseTimeout(ILogger logger, string subtopic);
-
         }
     }
 }

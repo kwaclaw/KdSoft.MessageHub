@@ -1,5 +1,4 @@
 ﻿using System.Collections.Immutable;
-using System.Net;
 using System.Threading.Channels;
 using KdSoft.MessageHub.Abstractions;
 using KdSoft.MessageHub.Shared;
@@ -98,7 +97,7 @@ namespace KdSoft.MessageHub
             bool cancelled = false;
             try {
                 while (await _channel.Reader.WaitToReadAsync().ConfigureAwait(false)) {
-                    var queueClosed = !(await PushMessages().ConfigureAwait(false));
+                    var queueClosed = !await PushMessages().ConfigureAwait(false);
                     if (queueClosed) {
                         _channel.Writer.TryComplete();
                     }
