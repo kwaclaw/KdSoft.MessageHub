@@ -1,4 +1,6 @@
-﻿const _timeoutMs = 8000;
+﻿import { createEventSource } from 'eventsource-client';
+
+const _timeoutMs = 8000;
 const _subscribeAction = 'Subscribe';
 const _sendAction = 'Send';
 const _postAction = 'Post';
@@ -12,7 +14,7 @@ export function strFormat(stringToFormat, ...tokens) {
 
 function doClose(eventSource, topic) {
   eventSource.close();
-  const event = new CustomEvent('topic-connector-closed', {
+  const event = new CustomEvent('topic-listener-closed', {
     bubbles: true,
     composed: true,
     detail: { topic }
@@ -20,7 +22,7 @@ function doClose(eventSource, topic) {
   window.dispatchEvent(event);
 }
 
-export class ConnectorOptions {
+export class ListenerOptions {
   constructor(storageKey) {
     this.storageKey = storageKey || 'messageHubSubscriberId';
   }
@@ -35,121 +37,16 @@ export class ConnectorOptions {
 }
 
 export class MessageHubClient {
+  //#region Private
+
   #correlationId;
   #baseUrl;
   #topic;
   #options;
-  #topicConnector;
+  #topicListener;
   #resolverMap;
   #requestHandlerMap;
   #handleEvent;
-
-  constructor(baseUrl, topic, options) {
-    this.#correlationId = 0;
-    this.#baseUrl = baseUrl;
-    this.#topic = topic;
-    this.#options = options || new ConnectorOptions();
-    this.#topicConnector = null;
-    this.#resolverMap = new Map();
-    this.#requestHandlerMap = new Map();
-    this.#handleEvent = this.#handleEvent__.bind(this);
-  }
-
-  //#region private
-
-  #connect() {
-    const connectPromise = new Promise((resolve, reject) => {
-      console.log(`Topic connector starting: ${this.topic}`);
-
-      let eventSource;
-      try {
-        var msgUrl = new URL(`${_subscribeAction}/${this.topic}`, this.baseUrl || window.location.origin);
-        const subscriberId = this.subscriberId;
-        if (subscriberId)
-          msgUrl.searchParams.set('subscriberId', subscriberId);
-        eventSource = new EventSource(msgUrl, { withCredentials: true });
-      } catch (error) {
-        reject(error);
-        return;
-      }
-
-      eventSource.onopen = () => {
-        console.log(`Topic connector open. : ${this.topic}`);
-      };
-
-      eventSource.onerror = () => {
-        console.log(`Topic connector error: ${this.topic}`);
-        const event = new CustomEvent('topic-connector-error', {
-          bubbles: true,
-          composed: true,
-          detail: { topic: this.topic }
-        });
-        window.dispatchEvent(event);
-      };
-
-      eventSource.addEventListener('##close', () => {
-        doClose(eventSource, this.topic);
-        console.log(`Topic connector closed: ${this.topic}`);
-      });
-
-      // we will only wait timeoutMs milliseconds for getting the '##setSubscriberId' message
-      const id = setTimeout(() => {
-        window.clearTimeout(id);
-        reject(new Error(strFormat(_stringTimedOutAfterMSecs, _timeoutMs)));
-        const event = new CustomEvent('topic-connector-error', {
-          bubbles: true,
-          composed: true,
-          detail: { topic: this.topic }
-        });
-        window.dispatchEvent(event);
-      }, _timeoutMs);
-
-      eventSource.addEventListener('##setSubscriberId', event => {
-        window.clearTimeout(id);
-
-        const msgParts = event.data.split('\n');
-        const subscriberId = msgParts[0];
-        // mostly for informational purposes
-        const subscriptionTimeoutMSecs = msgParts[1] || 0;
-
-        this.#options.setSubscriberId(subscriberId);
-
-        resolve(eventSource);
-
-        const newEvent = new CustomEvent('topic-connector-active', {
-          bubbles: true,
-          composed: true,
-          detail: { topic: this.topic }
-        });
-        window.dispatchEvent(newEvent);
-
-        console.log(`Topic connector subscriber id: ${subscriberId}`);
-      });
-    });
-
-    return connectPromise;
-  }
-
-  #deferredPromise(callPromise, callKey) {
-    let id;
-    const executor = (resolve, reject) => {
-      this.#resolverMap.set(callKey, resolve);
-      id = setTimeout(() => {
-        clearTimeout(id);
-        this.#resolverMap.delete(callKey);
-        reject(new Error(strFormat(_stringTimedOutAfterMSecs, _timeoutMs)));
-      }, _timeoutMs);
-    };
-    const deferred = new Promise(executor);
-    return callPromise.then(response => {
-      if (response.ok) {
-        return deferred;
-      } else {
-        clearTimeout(id);
-        return Promise.reject(new Error(_stringCouldNotContact));
-      }
-    });
-  }
 
   async #makeCall(subtopic, requestMessage, recipient, correlationId, post) {
     const args = {
@@ -177,12 +74,12 @@ export class MessageHubClient {
   }
 
   // use this.#handleEvent field instead so this is bound correctly
-  async #handleEvent__(event) {
-    const msg = JSON.parse(event.data);
+  async #handleEvent__(sse) {
+    const msg = JSON.parse(sse.data);
     const correlationId = msg?.correlation?.id || null;
     const sender = msg?.correlation?.sender || null;
     if (correlationId ^ sender) {
-      console.error(`Invalid correlation data for '${event.type}':`, correlationId, sender);
+      console.error(`Invalid correlation data for '${sse.event}':`, correlationId, sender);
       return;
     }
 
@@ -195,57 +92,176 @@ export class MessageHubClient {
       }
     }
 
-    const method = this.#requestHandlerMap.get(event.type);
+    const method = this.#requestHandlerMap.get(sse.event);
     if (method) {
       let result;
       try {
         result = await method(msg?.payload);
       } catch (error) {
-        console.error(`Error executing request method '${event.type}', it must not throw exceptions.`, error);
+        console.error(`Error executing request method '${sse.event}', it must not throw exceptions.`, error);
         return;
       }
 
       // check if the caller expects a return message/confirmation;
       // we assume this is the case when a non-empty correlation id is set
       if (correlationId) {
-        const callPromise = this.#makeCall(event.type, result, sender, correlationId)
+        const callPromise = this.#makeCall(sse.event, result, sender, correlationId)
           .then(response => {
             if (!response.ok)
-              console.error(`Error handling request event '${event.type}':`, _stringCouldNotContact);
+              console.error(`Error handling request event '${sse.event}':`, _stringCouldNotContact);
           })
           .catch(error => {
-            console.error(`Error handling request event '${event.type}':`, error);
+            console.error(`Error handling request event '${sse.event}':`, error);
           });
       }
 
       return;
     }
 
-    console.log(`No handler for event '${event.type}' with correlation id '${correlationId}'`);
+    // no registered method for the event, so we call the generic handler,
+    // which will dispatch a 'topic-message' event for the application to handle
+    this.message(sse.event, msg?.payload);
+  }
+
+  async #readEvents(eventSource, resolve, reject) {
+    // we will only wait timeoutMs milliseconds for getting the '##setSubscriberId' message
+    const timerId = setTimeout(() => {
+      window.clearTimeout(timerId);
+      reject(new Error(strFormat(_stringTimedOutAfterMSecs, _timeoutMs)));
+      const event = new CustomEvent('topic-listener-error', {
+        bubbles: true,
+        composed: true,
+        detail: { topic: this.topic }
+      });
+      window.dispatchEvent(event);
+    }, _timeoutMs);
+
+    for await (const { data, event, id } of eventSource) {
+      switch (event) {
+        case '##close':
+          doClose(eventSource, this.topic);
+          console.log(`Topic listener closed: ${this.topic}`);
+          break;
+
+        case '##setSubscriberId':
+          {
+            window.clearTimeout(timerId);
+            const msgParts = data.split('\n');
+            const subscriberId = msgParts[0];
+            // mostly for informational purposes
+            const subscriptionTimeoutMSecs = msgParts[1] || 0;
+
+            this.#options.setSubscriberId(subscriberId);
+
+            resolve(eventSource);
+
+            const newEvent = new CustomEvent('topic-listener-active', {
+              bubbles: true,
+              composed: true,
+              detail: { topic: this.topic }
+            });
+            window.dispatchEvent(newEvent);
+
+            console.log(`Topic listener subscriber id: ${subscriberId}`);
+          }
+          break;
+
+        default:
+          this.#handleEvent({ data, event, id });
+          break;
+      }
+    }
+
+    // the read loop ended, so we consider the topic listener closed
+    doClose(eventSource, this.topic);
+  }
+
+  #connect() {
+    const connectPromise = new Promise((resolve, reject) => {
+      console.log(`Topic listener starting: ${this.topic}`);
+
+      const options = {
+        onConnect: () => {
+          console.log(`Topic listener connected. : ${this.topic}`);
+        },
+        onDisconnect: () => {
+          console.log(`Topic listener disconnected. : ${this.topic}`);
+        },
+      };
+
+      let eventSource;
+      try {
+        var msgUrl = new URL(`${_subscribeAction}/${this.topic}`, this.baseUrl || window.location.origin);
+        const subscriberId = this.subscriberId;
+        if (subscriberId)
+          msgUrl.searchParams.set('subscriberId', subscriberId);
+        options.url = msgUrl;
+        eventSource = createEventSource(options);
+      } catch (error) {
+        reject(error);
+        return;
+      }
+
+      this.#readEvents(eventSource, resolve, reject).then(() => {
+        console.log(`Topic listener closed. : ${this.topic}`);
+      });
+    });
+
+    return connectPromise;
+  }
+
+  #deferredPromise(callPromise, callKey) {
+    let id;
+    const executor = (resolve, reject) => {
+      this.#resolverMap.set(callKey, resolve);
+      id = setTimeout(() => {
+        clearTimeout(id);
+        this.#resolverMap.delete(callKey);
+        reject(new Error(strFormat(_stringTimedOutAfterMSecs, _timeoutMs)));
+      }, _timeoutMs);
+    };
+    const deferred = new Promise(executor);
+    return callPromise.then(response => {
+      if (response.ok) {
+        return deferred;
+      } else {
+        clearTimeout(id);
+        return Promise.reject(new Error(_stringCouldNotContact));
+      }
+    });
   }
 
   //#endregion
 
+  constructor(baseUrl, topic, options) {
+    this.#correlationId = 0;
+    this.#baseUrl = baseUrl;
+    this.#topic = topic;
+    this.#options = options || new ListenerOptions();
+    this.#topicListener = null;
+    this.#resolverMap = new Map();
+    this.#requestHandlerMap = new Map();
+    this.#handleEvent = this.#handleEvent__.bind(this);
+  }
+
   async connect(reconnect) {
-    if (reconnect && this.#topicConnector) {
-      this.#topicConnector.close();
-      this.#topicConnector = null;
+    if (reconnect && this.#topicListener) {
+      this.#topicListener.close();
+      this.#topicListener = null;
     }
-    if (!this.#topicConnector) {
-      this.#topicConnector = await this.#connect();
-      this.#requestHandlerMap.set('message', this.message.bind(this));
-      this.#topicConnector.onmessage = this.#handleEvent;
+    if (!this.#topicListener) {
+      this.#topicListener = await this.#connect();
     }
   }
 
   get isClosed() {
-    return this.#topicConnector == null || this.#topicConnector.readyState === EventSource.CLOSED;
+    return this.#topicListener == null || this.#topicListener.readyState === EventSource.CLOSED;
   }
 
   close() {
-    if (this.#topicConnector) {
-      doClose(this.#topicConnector, this.topic);
-      this.#topicConnector = null;
+    if (this.#topicListener) {
+      doClose(this.#topicListener, this.topic);
+      this.#topicListener = null;
     }
   }
 
@@ -277,10 +293,6 @@ export class MessageHubClient {
   }
 
   async returnCall(subtopic, requestMessage, recipient, post) {
-    // make sure exactly one event source listener is registered for the subtopic
-    this.#topicConnector.removeEventListener(subtopic, this.#handleEvent);
-    this.#topicConnector.addEventListener(subtopic, this.#handleEvent);
-
     const correlationId = `${this.subscriberId}:${this.#correlationId += 1}`;
     const callPromise = this.#makeCall(subtopic, requestMessage, recipient, correlationId, post);
     const result = await this.#deferredPromise(callPromise, correlationId);
@@ -291,11 +303,11 @@ export class MessageHubClient {
 
   //#region Incoming Requests
 
-  message(msg) {
+  message(subtopic, msg) {
     const event = new CustomEvent('topic-message', {
       bubbles: true,
       composed: true,
-      detail: { topic: this.topic, message: msg }
+      detail: { topic: subtopic, message: msg }
     });
     window.dispatchEvent(event);
   }
@@ -308,8 +320,6 @@ export class MessageHubClient {
       throw new Error(`Method '${methodName}' is already registered.`);
     }
     // make sure exactly one event source listener is registered for the subtopic
-    this.#topicConnector.removeEventListener(methodName, this.#handleEvent);
-    this.#topicConnector.addEventListener(methodName, this.#handleEvent);
     this.#requestHandlerMap.set(methodName, method);
   }
 
