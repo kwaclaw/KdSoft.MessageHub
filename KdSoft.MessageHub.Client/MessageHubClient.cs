@@ -261,7 +261,7 @@ namespace KdSoft.MessageHub.Client
                 return;
             }
 
-            OnMessageReceived(message);
+            OnMessageReceived(eventType, message);
         }
 
         #region Outgoing Requests
@@ -349,7 +349,7 @@ namespace KdSoft.MessageHub.Client
         /// <remarks>Subscribe to this event to handle incoming messages. The event handler receives a
         /// nullable <see cref="Message{P}"/> instance, which may be <see langword="null"/> if no message is
         /// available.</remarks>
-        public event Action<Message<P>?>? MessageReceived;
+        public event Action<string, Message<P>?>? MessageReceived;
 
         /// <summary>
         /// Raises the MessageReceived event to notify subscribers when an untyped Server Sent Event message is received.
@@ -357,9 +357,10 @@ namespace KdSoft.MessageHub.Client
         /// <remarks>Override this method in a derived class to provide custom handling or additional
         /// processing when a message is received. By default, this method invokes the MessageReceived event with the
         /// specified payload.</remarks>
+        /// <param name="subtopic">The subtopic associated with the received message.</param>
         /// <param name="payload">The message payload to deliver to subscribers. This value can be null if no message is available.</param>
-        protected virtual void OnMessageReceived(Message<P>? payload) {
-            MessageReceived?.Invoke(payload);
+        protected virtual void OnMessageReceived(string subtopic, Message<P>? payload) {
+            MessageReceived?.Invoke(subtopic, payload);
         }
 
         /// <summary>

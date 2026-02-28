@@ -29,8 +29,8 @@ namespace KdSoft.MessageHub.ConsoleDemoClient
                 await Task.Delay(200, ct); //simulate some work
                 return null;
             });
-            winterHubClient.MessageReceived += message => {
-                Console.WriteLine("Received untyped event: {0}", message?.Payload?.ToString());
+            winterHubClient.MessageReceived += (subtopic, message) => {
+                Console.WriteLine("Received {0} event: {1}", subtopic, message?.Payload?.ToString());
             };
             var winterTask = await winterHubClient.Connect(false, stoppingToken);
 

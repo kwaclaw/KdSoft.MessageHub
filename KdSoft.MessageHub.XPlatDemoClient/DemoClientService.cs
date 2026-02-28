@@ -37,6 +37,7 @@ namespace KdSoft.MessageHub.XPlatDemoClient
         protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
             var summerHubClient = _factory.CreateHubClient("sports/summer");
             var winterHubClient = _factory.CreateHubClient("sports/winter");
+            var notificationClient = _factory.CreateHubClient("sports/notification");
 
             var summerTask = await summerHubClient.Connect(false, stoppingToken);
 
@@ -52,14 +53,21 @@ namespace KdSoft.MessageHub.XPlatDemoClient
                 await Task.Delay(200, ct); //simulate some work
                 return null;
             });
-            winterHubClient.MessageReceived += message => {
+            winterHubClient.MessageReceived += (subtopic, message) => {
                 var receivedMsg = message?.Payload?.ToString();
-                WriteUIText($"Received untyped event: {receivedMsg}");
+                WriteUIText($"Received {subtopic} event: {receivedMsg}");
             };
             var winterTask = await winterHubClient.Connect(false, stoppingToken);
 
+            notificationClient.MessageReceived += (subtopic, message) => {
+                var receivedMsg = message?.Payload?.ToString();
+                WriteUIText($"Received {subtopic} notification: {receivedMsg}");
+            };
+            var notificationTask = await notificationClient.Connect(false, stoppingToken);
+
             await summerTask.ConfigureAwait(false);
             await winterTask.ConfigureAwait(false);
+            await notificationTask.ConfigureAwait(false);
         }
     }
 }
