@@ -1,4 +1,4 @@
-﻿import { createEventSource } from 'eventsource-client';
+﻿import { createEventSource, CLOSED, CONNECTING, OPEN } from 'eventsource-client';
 
 const _timeoutMs = 8000;
 const _subscribeAction = 'Subscribe';
@@ -23,6 +23,7 @@ function doClose(eventSource, topic) {
 }
 
 export class ListenerOptions {
+  // make sure the storage key is unique for each instance of messageHubClient
   constructor(storageKey) {
     this.storageKey = storageKey || 'messageHubSubscriberId';
   }
@@ -37,7 +38,7 @@ export class ListenerOptions {
 }
 
 export class MessageHubClient {
-  //#region Private
+  //#region Private - private members must be declared before use in the code, otherwise they are not accessible (even with this.#fieldName)
 
   #correlationId;
   #baseUrl;
@@ -128,7 +129,7 @@ export class MessageHubClient {
     const timerId = setTimeout(() => {
       window.clearTimeout(timerId);
       reject(new Error(strFormat(_stringTimedOutAfterMSecs, _timeoutMs)));
-      const event = new CustomEvent('topic-listener-error', {
+      const event = new CustomEvent('topic-listener-timeout', {
         bubbles: true,
         composed: true,
         detail: { topic: this.topic }
@@ -193,8 +194,10 @@ export class MessageHubClient {
       try {
         var msgUrl = new URL(`${_subscribeAction}/${this.topic}`, this.baseUrl || window.location.origin);
         const subscriberId = this.subscriberId;
-        if (subscriberId)
-          msgUrl.searchParams.set('subscriberId', subscriberId);
+        if (subscriberId) {
+          // Pass subscriberId in header instead of this: msgUrl.searchParams.set('subscriberId', subscriberId);
+          options.headers = { 'X-SubscriberId': subscriberId };
+        }
         options.url = msgUrl;
         eventSource = createEventSource(options);
       } catch (error) {
@@ -202,7 +205,7 @@ export class MessageHubClient {
         return;
       }
 
-      this.#readEvents(eventSource, resolve, reject).then(() => {
+      this.#readEvents(eventSource, resolve, reject).finally(() => {
         console.log(`Topic listener closed. : ${this.topic}`);
       });
     });
@@ -237,7 +240,7 @@ export class MessageHubClient {
     this.#correlationId = 0;
     this.#baseUrl = baseUrl;
     this.#topic = topic;
-    this.#options = options || new ListenerOptions();
+    this.#options = options || new ListenerOptions(`messageHub-${topic}-subscriberId`);
     this.#topicListener = null;
     this.#resolverMap = new Map();
     this.#requestHandlerMap = new Map();
@@ -255,7 +258,7 @@ export class MessageHubClient {
   }
 
   get isClosed() {
-    return this.#topicListener == null || this.#topicListener.readyState === EventSource.CLOSED;
+    return this.#topicListener == null || this.#topicListener.readyState === CLOSED;
   }
 
   close() {
