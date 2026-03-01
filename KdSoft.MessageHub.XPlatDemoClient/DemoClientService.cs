@@ -49,7 +49,7 @@ namespace KdSoft.MessageHub.XPlatDemoClient
             });
             winterHubClient.RegisterApi("ski", async (message, ct) => {
                 var receivedMsg = message?.ToString();
-                WriteUIText($"Received book event: {receivedMsg}");
+                WriteUIText($"Received ski event: {receivedMsg}");
                 await Task.Delay(200, ct); //simulate some work
                 return null;
             });
