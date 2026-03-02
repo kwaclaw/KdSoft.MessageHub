@@ -14,5 +14,6 @@
         /// </summary>
         /// <remarks>The header value must be a .NET TimeSpan string and a boolean, separated by a semi-colon.</remarks>
         public const string InactivityPeriodHeader = "X-Inactivity-Period";
+        public const string LastEventIdHeader = "Last-Event-ID";
     }
 }

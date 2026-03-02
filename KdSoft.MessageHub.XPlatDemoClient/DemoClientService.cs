@@ -8,6 +8,8 @@ namespace KdSoft.MessageHub.XPlatDemoClient
 {
     class DemoClientService: BackgroundService
     {
+        const string LastEventIdFile = @"C:\Temp\XPlatDemoClientLastEventId-{0}.txt";
+
         readonly ILogger<DemoClientService> _logger;
         readonly DemoHubClientFactory _factory;
 
@@ -16,14 +18,23 @@ namespace KdSoft.MessageHub.XPlatDemoClient
             this._logger = logger;
         }
 
-        MainWindow? GetMainWindow() {
+        static MainWindow? GetMainWindow() {
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktopLifetime) {
                 return desktopLifetime.MainWindow as MainWindow;
             }
             return null;
         }
+        static string? GetLastEventId(string client) {
+            var file = string.Format(LastEventIdFile, client);
+            return File.Exists(file) ? File.ReadAllText(file) : null;
+        }
 
-        void WriteUIText(string text) {
+        static void SetLastEventId(string client, string value) {
+            var file = string.Format(LastEventIdFile, client);
+            File.WriteAllText(file, value);
+        }
+
+        static void WriteUIText(string text) {
             Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
                 var mainWindow = GetMainWindow();
                 var textBlockLines = mainWindow?.MyTextBlock.Inlines;
@@ -35,11 +46,11 @@ namespace KdSoft.MessageHub.XPlatDemoClient
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
-            var summerHubClient = _factory.CreateHubClient("sports/summer");
-            var winterHubClient = _factory.CreateHubClient("sports/winter");
-            var notificationClient = _factory.CreateHubClient("sports/notification");
+            var summerHubClient = _factory.CreateHubClient("summer", "sports/summer");
+            var winterHubClient = _factory.CreateHubClient("winter", "sports/winter");
+            var notificationClient = _factory.CreateHubClient("notification", "sports/notification");
 
-            var summerTask = await summerHubClient.Connect(false, stoppingToken);
+            var summerTask = await summerHubClient.Connect(false, GetLastEventId("summer"), stoppingToken);
 
             winterHubClient.RegisterApi("book", async (message, ct) => {
                 var receivedMsg = message?.ToString();
@@ -57,17 +68,22 @@ namespace KdSoft.MessageHub.XPlatDemoClient
                 var receivedMsg = message?.Payload?.ToString();
                 WriteUIText($"Received {subtopic} event: {receivedMsg}");
             };
-            var winterTask = await winterHubClient.Connect(false, stoppingToken);
+            var winterTask = await winterHubClient.Connect(false, GetLastEventId("winter"), stoppingToken);
 
             notificationClient.MessageReceived += (subtopic, message) => {
                 var receivedMsg = message?.Payload?.ToString();
                 WriteUIText($"Received {subtopic} notification: {receivedMsg}");
             };
-            var notificationTask = await notificationClient.Connect(false, stoppingToken);
+            var notificationTask = await notificationClient.Connect(false, GetLastEventId("notification"), stoppingToken);
 
-            await summerTask.ConfigureAwait(false);
-            await winterTask.ConfigureAwait(false);
-            await notificationTask.ConfigureAwait(false);
+            var lastEventId = await summerTask.ConfigureAwait(false);
+            SetLastEventId("summer", lastEventId ?? string.Empty);
+
+            lastEventId = await winterTask.ConfigureAwait(false);
+            SetLastEventId("winter", lastEventId ?? string.Empty);
+
+            lastEventId = await notificationTask.ConfigureAwait(false);
+            SetLastEventId("notification", lastEventId ?? string.Empty);
         }
     }
 }

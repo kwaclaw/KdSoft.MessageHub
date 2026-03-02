@@ -10,7 +10,7 @@
     <StackPanel>
         <Button>One Way Message</Button>
         <Button>Two Way Message</Button>
-        <TextBlock x:Name="MyTextBlock">
+        <TextBlock x:Name="MyTextBlock" MaxHeight="400">
         </TextBlock>
     </StackPanel>
 </Window>

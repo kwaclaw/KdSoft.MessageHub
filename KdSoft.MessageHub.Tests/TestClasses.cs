@@ -8,7 +8,7 @@ namespace KdSoft.MessageHub.Tests
     public class TestSubscription: HubSubscription<ServerSentEvent>
     {
         public TestSubscription(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout, ILogger<TestSubscription> logger, Channel<ServerSentEvent>? channel = null) :
-            base(subscriberId, inactivityPeriod, isAbsoluteTimeout, logger, channel) {
+            base(subscriberId, inactivityPeriod, isAbsoluteTimeout, 500, logger, channel) {
         }
 
         public Channel<ServerSentEvent> Channel => _channel;

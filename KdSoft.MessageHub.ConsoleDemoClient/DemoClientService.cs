@@ -17,7 +17,7 @@ namespace KdSoft.MessageHub.ConsoleDemoClient
             var summerHubClient = _factory.CreateHubClient("sports/summer");
             var winterHubClient = _factory.CreateHubClient("sports/winter");
 
-            var summerTask = await summerHubClient.Connect(false, stoppingToken);
+            var summerTask = await summerHubClient.Connect(false, null, stoppingToken);
 
             winterHubClient.RegisterApi("book", async (message, ct) => {
                 Console.WriteLine("Received book event: {0}", message?.ToString());
@@ -32,7 +32,7 @@ namespace KdSoft.MessageHub.ConsoleDemoClient
             winterHubClient.MessageReceived += (subtopic, message) => {
                 Console.WriteLine("Received {0} event: {1}", subtopic, message?.Payload?.ToString());
             };
-            var winterTask = await winterHubClient.Connect(false, stoppingToken);
+            var winterTask = await winterHubClient.Connect(false, null, stoppingToken);
 
             while (!stoppingToken.IsCancellationRequested) {
                 string? line = Console.ReadLine();
@@ -53,8 +53,11 @@ namespace KdSoft.MessageHub.ConsoleDemoClient
                 }
             }
 
-            await summerTask.ConfigureAwait(false);
-            await winterTask.ConfigureAwait(false);
+            var lastEventId = await summerTask.ConfigureAwait(false);
+            Console.WriteLine($"Last summer event id: {lastEventId}");
+
+            lastEventId = await winterTask.ConfigureAwait(false);
+            Console.WriteLine($"Last winter event id: {lastEventId}");
         }
     }
 }

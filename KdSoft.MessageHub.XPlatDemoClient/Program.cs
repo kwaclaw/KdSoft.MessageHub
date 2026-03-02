@@ -1,5 +1,4 @@
 ﻿using Avalonia;
-using KdSoft.MessageHub.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -14,7 +13,7 @@ namespace KdSoft.MessageHub.XPlatDemoClient
             var hostBuilder = Host.CreateDefaultBuilder(args)
                 .ConfigureServices((context, services) => {
                     var options = context.Configuration.GetSection("HubClientOptions");
-                    services.Configure<HubClientOptions>(options);
+                    services.Configure<DemoHubClientOptions>(options);
                     services.AddHttpClient(DemoHubClient.DefaultHttpClientName);
                     services.AddSingleton<DemoHubClientFactory>();
                     services.AddHostedService<DemoClientService>();

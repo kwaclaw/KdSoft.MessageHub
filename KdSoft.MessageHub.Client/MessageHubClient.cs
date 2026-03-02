@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
 using System.Text;
@@ -74,41 +75,57 @@ namespace KdSoft.MessageHub.Client
             }
         }
 
-        async Task ReadEvents(Stream stream, CancellationToken cancelToken) {
-            await foreach (var item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cancelToken)) {
-                switch (item.Data.EventType) {
-                    case HubEventType.KeepAlive:
-                        // ignore
-                        break;
-                    case HubEventType.Close:
-                        _cts?.Cancel();
-                        break;
-                    case HubEventType.SubscriberId:
-                        if (string.IsNullOrEmpty(item.Data.SubscriberId)) {
-                            Log.EventSubscriberIdEmpty(_logger);
-                        }
-                        else {
-                            _options.SubscriberId = item.Data.SubscriberId;
-                        }
-                        break;
-                    case HubEventType.Error:
-                        Log.EventJsonError(_logger, item.Data.RawMessage);
-                        break;
-                    case HubEventType.Default:
-                        try {
-                            await HandleSseMessage(item.EventType, item.EventId, item.Data.Message, cancelToken).ConfigureAwait(false);
-                        }
-                        catch (Exception ex) {
-                            Log.EventHandlingError(_logger, ex, item.EventType, item.EventId);
-                        }
-                        break;
-                    default:
-                        break;
+        async Task<string?> ReadEvents(Stream stream, CancellationToken cancelToken) {
+            string? lastEventId = null;
+            try {
+                await foreach (var item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cancelToken)) {
+                    lastEventId = item.EventId;
+
+                    switch (item.Data.EventType) {
+                        case HubEventType.KeepAlive:
+                            // ignore
+                            break;
+                        case HubEventType.Close:
+                            _cts?.Cancel();
+                            break;
+                        case HubEventType.SubscriberId:
+                            if (string.IsNullOrEmpty(item.Data.SubscriberId)) {
+                                Log.EventSubscriberIdEmpty(_logger);
+                            }
+                            else {
+                                _options.SubscriberId = item.Data.SubscriberId;
+                            }
+                            break;
+                        case HubEventType.Error:
+                            Log.EventJsonError(_logger, item.Data.RawMessage);
+                            break;
+                        case HubEventType.Default:
+                            try {
+                                await HandleSseMessage(item.EventType, item.EventId, item.Data.Message, cancelToken).ConfigureAwait(false);
+                            }
+                            catch (Exception ex) {
+                                Log.EventHandlingError(_logger, ex, item.EventType, item.EventId);
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+
+                    Log.EventProcessed(_logger, item.EventType, item.EventId);
                 }
-                Log.EventProcessed(_logger, item.EventType, item.EventId);
+            }
+            catch (OperationCanceledException cex) {
+                // ignore explicit cancellation through Disconnect() or cancellation of the main token,
+                // we expect this to happen when the connection is closed
+                if (cex.CancellationToken != cancelToken) {
+                    throw;
+                }
+            }
+            finally {
+                Log.EventStreamFinished(_logger, _options.SubscriberId);
             }
 
-            Log.EventStreamFinished(_logger, _options.SubscriberId);
+            return lastEventId;
         }
 
         /// <summary>
@@ -120,7 +137,7 @@ namespace KdSoft.MessageHub.Client
         /// <param name="cancelToken">Cancellation token to cancel the connection.</param>
         /// <returns>A Task that terminates when the connection is closed.</returns>
         /// <exception cref="InvalidOperationException"></exception>
-        public async Task<Task> Connect(bool reconnect, CancellationToken cancelToken) {
+        public async Task<Task<string?>> Connect(bool reconnect, string? lastEventId, CancellationToken cancelToken) {
             var cts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
             cts.Token.Register(() => {
                 lock (_syncObj) {
@@ -144,17 +161,22 @@ namespace KdSoft.MessageHub.Client
             catch { }
 
             using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_options.BaseUrl, $"Subscribe/{_topic}"));
-            sseRequest.Headers.Accept.ParseAdd("text/event-stream");
+            sseRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+            if (_options.SubscriberId is not null) {
+                sseRequest.Headers.TryAddWithoutValidation(HubConstants.SubscriberIdHeader, _options.SubscriberId);
+            }
+            if (lastEventId is not null) {
+                sseRequest.Headers.TryAddWithoutValidation(HubConstants.LastEventIdHeader, lastEventId);
+            }
 
             var httpClient = _httpFactory.CreateClient(HttpClientName);
-
             // Do not dispose response at end of call, the returned stream must survive exit from the method call
             var response = await httpClient.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var stream = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
 
             var readTask = ReadEvents(stream, cts.Token);
-            var eventTask = readTask.ContinueWith(rt => {
+            var eventTask = readTask.ContinueWith<string?>(rt => {
                 lock (_syncObj) {
                     this._cts = null;
                 }
@@ -168,7 +190,9 @@ namespace KdSoft.MessageHub.Client
                 if (rt.IsFaulted) {
                     Log.SseReadError(_logger, rt.Exception);
                 }
-            }, cancelToken);
+
+                return rt.Result;
+            });
 
             return eventTask;
         }

@@ -21,7 +21,7 @@ namespace KdSoft.MessageHub
         /// </summary>
         [HttpGet]
         public virtual async Task<IActionResult> Subscribe(string topic, [FromQuery] string? subscriberId, CancellationToken cancelToken) {
-            var lastEventId = Request.Headers["Last-Event-ID"].ToString();
+            var lastEventId = Request.Headers[HubConstants.LastEventIdHeader].ToString();
             subscriberId ??= Request.Headers[HubConstants.SubscriberIdHeader];
 
             var acceptHeaders = Request.Headers.Accept;

@@ -1,21 +1,30 @@
-﻿using System.Collections.Immutable;
-using System.Threading.Channels;
+﻿using System.Threading.Channels;
 using KdSoft.MessageHub.Abstractions;
 using KdSoft.MessageHub.Shared;
 using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub
 {
-    public partial class HubSubscription<M>(string subscriberId, TimeSpan inactivityPeriod, bool isAbsoluteTimeout, ILogger<HubSubscription<M>> logger, Channel<M>? channel = default):
-        SubscriptionBase<M>(subscriberId, inactivityPeriod, isAbsoluteTimeout, channel) where M : ServerSentEvent
+    public partial class HubSubscription<M>(
+        string subscriberId,
+        TimeSpan inactivityPeriod,
+        bool isAbsoluteTimeout,
+        int eventsBufferSize,
+        ILogger<HubSubscription<M>> logger,
+        Channel<M>? channel = default
+    ): SubscriptionBase<M>(subscriberId, inactivityPeriod, isAbsoluteTimeout, channel) where M : ServerSentEvent
     {
+        protected readonly int _eventsBufferSize = eventsBufferSize <= 0
+            ? throw new ArgumentOutOfRangeException(nameof(eventsBufferSize), "Events buffer size must be greater than zero.")
+            : eventsBufferSize;
         protected readonly ILogger<HubSubscription<M>> _logger = logger;
+        protected readonly Queue<M> _lastEventsBuffer = new(eventsBufferSize);
 
         int _isProcessing = 0;
         Task? _processingTask;
 
         protected int _eventId;
-        protected ImmutableHashSet<HubConnection> _connections = [];
+        HubConnection? _connection;
 
         public override bool TryWriteMessage(M msg) {
             var newEventId = Interlocked.Increment(ref _eventId);
@@ -31,63 +40,62 @@ namespace KdSoft.MessageHub
 
         // this runs on a single thread
         async Task<bool> PushMessages() {
-            bool keepPushing = true;
+            var clientConnection = _connection;
+            if (clientConnection == null) {
+                return true;
+            }
 
-            // holds a snapshot of _connections
-            var clientConnections = ImmutableHashSet<HubConnection>.Empty;
+            bool keepPushing = true;
 
             while (_channel.Reader.TryRead(out var sse)) {
                 if (sse.Event == HubConstants.CloseEvent) {
                     keepPushing = false;
                 }
 
+                // use _lastEventsBuffer to keep track of the last N events (like ring buffer),
+                // so we can resend them if the client reconnects with a Last-Event-ID header
+                if (_lastEventsBuffer.Count >= _eventsBufferSize) {
+                    _lastEventsBuffer.Dequeue();
+                }
+                _lastEventsBuffer.Enqueue(sse);
+
                 string msg = sse.Event == HubConstants.KeepAliveEvent
                     ? ":\n\n"
                     : $"event:{sse.Event}\nid:{sse.Id}\ndata:{sse.Data}\n\n";
 
-                bool callUsed = true;
-                // we take a snapshot of the current connections, to iterate over
-                clientConnections = _connections;
-                foreach (var connection in clientConnections) {
-                    if (callUsed) {
-                        callUsed = false;
-                        if (keepPushing && !_isAbsoluteTimeout) {
-                            // update last used time stamp so we know that we need to send keep-alive messages
-                            Used();
-                        }
-                    }
-
-                    bool written;
-                    try {
-                        written = await connection.WriteAsync(msg);
-                    }
-                    catch (Exception ex) {
-                        written = false;
-                        Log.SseWriteError(_logger, ex);
-                    }
-                    if (!written) {
-                        ImmutableInterlocked.Update(ref _connections, (connections) => connections.Remove(connection));
-                    }
+                if (keepPushing && !_isAbsoluteTimeout) {
+                    // update last used time stamp so we know that we need to send keep-alive messages
+                    Used();
                 }
 
-                Log.EventPushed(_logger, string.IsNullOrWhiteSpace(sse.Event) ? "Untyped" : sse.Event, sse.Id ?? "", SubscriberId);
+                bool written;
+                try {
+                    written = await clientConnection.WriteAsync(msg);
+                }
+                catch (Exception ex) {
+                    written = false;
+                    Log.SseWriteError(_logger, ex);
+                }
+                if (!written) {
+                    var oldConnection = Interlocked.Exchange(ref _connection, null);
+                    oldConnection?.SetResult(false);
+                }
+
+                Log.EventPushed(_logger, string.IsNullOrWhiteSpace(sse.Event) ? "" : sse.Event, sse.Id ?? "", SubscriberId);
             }
 
 
-            // we take a snapshot of the current connections
-            clientConnections = _connections;
-            foreach (var connection in clientConnections) {
-                bool flushed;
-                try {
-                    flushed = await connection.FlushAsync();
-                }
-                catch (Exception ex) {
-                    flushed = false;
-                    Log.SseFlushError(_logger, ex);
-                }
-                if (!flushed) {
-                    ImmutableInterlocked.Update(ref _connections, (connections) => connections.Remove(connection));
-                }
+            bool flushed;
+            try {
+                flushed = await clientConnection.FlushAsync();
+            }
+            catch (Exception ex) {
+                flushed = false;
+                Log.SseFlushError(_logger, ex);
+            }
+            if (!flushed) {
+                var oldConnection = Interlocked.Exchange(ref _connection, null);
+                oldConnection?.SetResult(false);
             }
 
             return keepPushing;
@@ -108,18 +116,34 @@ namespace KdSoft.MessageHub
             }
             finally {
                 _isProcessing = 0;
-
-                // we take a snapshot of the current connections
-                var clientConnections = _connections;
-                foreach (var connection in clientConnections) {
-                    connection.SetResult(!cancelled);
-                }
-                ImmutableInterlocked.Update(ref _connections, (connections) => connections.Except(clientConnections));
+                var oldConnection = Interlocked.Exchange(ref _connection, null);
+                oldConnection?.SetResult(!cancelled);
             }
         }
 
-        void ActivateProcessing(HubConnection clientConnection) {
-            ImmutableInterlocked.Update(ref _connections, (collection) => collection.Add(clientConnection));
+        void ActivateProcessing(HubConnection clientConnection, string? lastEventId) {
+            var oldConnection = Interlocked.Exchange(ref _connection, clientConnection);
+            oldConnection?.SetResult(false);
+
+            // If we need to catch up, get all messages since lastEventId and replay them into the channel,
+            // so they will be processed in order with new messages/
+            if (lastEventId is not null) {
+                // remove all events from the buffer that are older than lastEventId
+                var foundLastEventId = false;
+                while (_lastEventsBuffer.TryDequeue(out var sse)) {
+                    foundLastEventId = foundLastEventId || string.Equals(sse.Id, lastEventId, StringComparison.Ordinal);
+                    if (foundLastEventId) {
+                        _channel.Writer.TryWrite(sse);
+                        break;
+                    }
+                }
+                if (foundLastEventId) {
+                    while (_lastEventsBuffer.TryDequeue(out var sse)) {
+                        _channel.Writer.TryWrite(sse);
+                    }
+                }
+            }
+
             if (Interlocked.CompareExchange(ref _isProcessing, 1, 0) == 0) {
                 _processingTask = ProcessMessages();
                 _processingTask.ContinueWith((tsk) => {
@@ -134,7 +158,7 @@ namespace KdSoft.MessageHub
         /// Starts processing queued messages/events for the given <see cref="HubConnection"/> instance.
         /// </summary>
         /// <returns><c>true</c> when finished normally, <c>false</c> when cancelled.</returns>
-        public async Task<bool> AddClientConnection(HubConnection clientConnection) {
+        public async Task<bool> UpdateClientConnection(HubConnection clientConnection, string? lastEventId) {
             int remainingMSecs = 0;
             if (_inactivityPeriod > TimeSpan.Zero && IsAbsoluteTimeout) {
                 var queueAgeMSecs = Environment.TickCount - TimeStamp;
@@ -142,7 +166,7 @@ namespace KdSoft.MessageHub
             }
             await clientConnection.InitializeSseResponse(SubscriberId, remainingMSecs).ConfigureAwait(false);
 
-            ActivateProcessing(clientConnection);
+            ActivateProcessing(clientConnection, lastEventId);
 
             return await clientConnection.CompletedTask;
         }

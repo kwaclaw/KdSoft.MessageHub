@@ -61,7 +61,7 @@ namespace KdSoft.MessageHub
             var subscription = _topicManager.SubscribeTopic(topic, subscriberId, inactivityPeriod, isAbsoluteTimeout);
 
             var newConnection = new HubConnection(response, cancelToken);
-            var clientConnectionTask = subscription.AddClientConnection(newConnection);
+            var clientConnectionTask = subscription.UpdateClientConnection(newConnection, lastEventId);
 
             var finished = await clientConnectionTask.ConfigureAwait(false);
             if (finished)

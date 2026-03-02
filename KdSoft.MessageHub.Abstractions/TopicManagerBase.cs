@@ -129,8 +129,6 @@ namespace KdSoft.MessageHub.Abstractions
             }
         }
 
-
-
         /// <summary>
         /// Retrieves all subscriptions that match the given topic, depending on arguments.
         /// </summary>
