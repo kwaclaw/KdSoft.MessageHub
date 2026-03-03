@@ -50,7 +50,7 @@ namespace KdSoft.MessageHub.XPlatDemoClient
             var winterHubClient = _factory.CreateHubClient("winter", "sports/winter");
             var notificationClient = _factory.CreateHubClient("notification", "sports/notification");
 
-            var summerTask = summerHubClient.StartAsync(false, GetLastEventId("summer"), stoppingToken);
+            var summerTask = summerHubClient.StartAsync(GetLastEventId("summer"), stoppingToken);
 
             winterHubClient.RegisterApi("book", async (message, ct) => {
                 var receivedMsg = message?.ToString();
@@ -68,13 +68,13 @@ namespace KdSoft.MessageHub.XPlatDemoClient
                 var receivedMsg = message?.Payload?.ToString();
                 WriteUIText($"Received {subtopic} event: {receivedMsg}");
             };
-            var winterTask = winterHubClient.StartAsync(false, GetLastEventId("winter"), stoppingToken);
+            var winterTask = winterHubClient.StartAsync(GetLastEventId("winter"), stoppingToken);
 
             notificationClient.MessageReceived += (subtopic, message) => {
                 var receivedMsg = message?.Payload?.ToString();
                 WriteUIText($"Received {subtopic} notification: {receivedMsg}");
             };
-            var notificationTask = notificationClient.StartAsync(false, GetLastEventId("notification"), stoppingToken);
+            var notificationTask = notificationClient.StartAsync(GetLastEventId("notification"), stoppingToken);
 
             var lastEventId = await summerTask.ConfigureAwait(false);
             SetLastEventId("summer", lastEventId ?? string.Empty);
