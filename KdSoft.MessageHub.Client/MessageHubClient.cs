@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -7,31 +8,65 @@ using System.Text;
 using System.Text.Json;
 using KdSoft.MessageHub.Shared;
 using Microsoft.Extensions.Logging;
+using Polly;
+using Polly.Retry;
 
 namespace KdSoft.MessageHub.Client
 {
-    public partial class MessageHubClient<P>(
-        string topic,
-        HubClientOptions options,
-        IHttpClientFactory httpFactory,
-        ILogger<MessageHubClient<P>> logger,
-        string httpClientName = MessageHubClient<P>.DefaultHttpClientName
-    )
+    public partial class MessageHubClient<P>
     {
         public const string DefaultHttpClientName = "MessageHubClient";
 
-        readonly string _topic = topic.Trim('/');
-        readonly HubClientOptions _options = options;
-        readonly IHttpClientFactory _httpFactory = httpFactory;
-        readonly ILogger<MessageHubClient<P>> _logger = logger;
+        readonly string _topic;
+        readonly HubClientOptions _options;
+        readonly IHttpClientFactory _httpFactory;
+        readonly ILogger<MessageHubClient<P>> _logger;
         readonly ConcurrentDictionary<string, Action<P?>> _resolverMap = new();
         readonly ConcurrentDictionary<string, Func<P?, CancellationToken, Task<object?>>> _requestHandlerMap = new();
-        readonly Lock _syncObj = new();
+        readonly ResiliencePipeline<RetryInfo> _resiliencePipeline;
 
-        CancellationTokenSource? _cts;
         int _correlationId = 0;
 
-        public string HttpClientName { get; } = httpClientName;
+        public MessageHubClient(
+            string topic,
+            HubClientOptions options,
+            IHttpClientFactory httpFactory,
+            ILogger<MessageHubClient<P>> logger,
+            string httpClientName = MessageHubClient<P>.DefaultHttpClientName
+        ) {
+            HttpClientName = httpClientName;
+            this._topic = topic.Trim('/');
+            this._options = options;
+            this._httpFactory = httpFactory;
+            this._logger = logger;
+
+            HttpStatusCode[] retryCodes = [HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable,
+                HttpStatusCode.GatewayTimeout, HttpStatusCode.TooManyRequests, HttpStatusCode.RequestTimeout];
+
+            _resiliencePipeline = new ResiliencePipelineBuilder<RetryInfo>()
+                .AddRetry(new RetryStrategyOptions<RetryInfo> {
+                    ShouldHandle = (opts) => {
+                        var result = false;
+                        if (opts.Outcome.Exception is HttpRequestException hex) {
+                            if (hex.StatusCode != null && retryCodes.Contains(hex.StatusCode.Value)) {
+                                result = true;
+                            }
+                        }
+                        return new ValueTask<bool>(result);
+                    },
+                    BackoffType = DelayBackoffType.Exponential,
+                    UseJitter = true,
+                    MaxRetryAttempts = int.MaxValue,
+                    Delay = TimeSpan.FromSeconds(2),
+                    MaxDelay = TimeSpan.FromSeconds(60),
+                    // RetryInfo.RetryInterval is based on ReconnectInterval from SseParser
+                    DelayGenerator = (delayArgs) => {
+                        return ValueTask.FromResult(delayArgs.Outcome.Result?.ReconnectionInterval);
+                    },
+                }).Build();
+        }
+
+        public string HttpClientName { get; }
 
         enum HubEventType
         {
@@ -42,7 +77,19 @@ namespace KdSoft.MessageHub.Client
             Error
         }
 
-        record struct ParsedEvent(HubEventType EventType, Message<P>? Message = null, string? SubscriberId = null, int? TimeoutMs = null, string? RawMessage = null);
+        class RetryInfo
+        {
+            public string? LastEventId { get; set; }
+            public TimeSpan ReconnectionInterval { get; set; } = TimeSpan.FromSeconds(3); // Default SSE retry
+        }
+
+        record struct ParsedEvent(
+            HubEventType EventType,
+            Message<P>? Message = null,
+            string? SubscriberId = null,
+            int? TimeoutMs = null,
+            string? RawMessage = null
+        );
 
         ParsedEvent ParseEvent(string eventType, ReadOnlySpan<byte> bytes) {
             try {
@@ -75,18 +122,20 @@ namespace KdSoft.MessageHub.Client
             }
         }
 
-        async Task<string?> ReadEvents(Stream stream, CancellationToken cancelToken) {
-            string? lastEventId = null;
+        async Task ReadEvents(Stream stream, RetryInfo retryInfo, CancellationTokenSource cts) {
             try {
-                await foreach (var item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cancelToken)) {
-                    lastEventId = item.EventId;
+                await foreach (var item in SseParser.Create(stream, ParseEvent).EnumerateAsync(cts.Token)) {
+                    retryInfo.LastEventId = item.EventId;
+                    if (item.ReconnectionInterval != null) {
+                        retryInfo.ReconnectionInterval = item.ReconnectionInterval.Value;
+                    }
 
                     switch (item.Data.EventType) {
                         case HubEventType.KeepAlive:
                             // ignore
                             break;
                         case HubEventType.Close:
-                            _cts?.Cancel();
+                            cts.Cancel();
                             break;
                         case HubEventType.SubscriberId:
                             if (string.IsNullOrEmpty(item.Data.SubscriberId)) {
@@ -101,7 +150,7 @@ namespace KdSoft.MessageHub.Client
                             break;
                         case HubEventType.Default:
                             try {
-                                await HandleSseMessage(item.EventType, item.EventId, item.Data.Message, cancelToken).ConfigureAwait(false);
+                                await HandleSseMessage(item.EventType, item.EventId, item.Data.Message, cts.Token).ConfigureAwait(false);
                             }
                             catch (Exception ex) {
                                 Log.EventHandlingError(_logger, ex, item.EventType, item.EventId);
@@ -114,18 +163,30 @@ namespace KdSoft.MessageHub.Client
                     Log.EventProcessed(_logger, item.EventType, item.EventId);
                 }
             }
-            catch (OperationCanceledException cex) {
-                // ignore explicit cancellation through Disconnect() or cancellation of the main token,
-                // we expect this to happen when the connection is closed
-                if (cex.CancellationToken != cancelToken) {
-                    throw;
-                }
-            }
             finally {
                 Log.EventStreamFinished(_logger, _options.SubscriberId);
             }
+        }
 
-            return lastEventId;
+        async Task ProcessEventStream(RetryInfo retryInfo, CancellationTokenSource cts) {
+            using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_options.BaseUrl, $"Subscribe/{_topic}"));
+            sseRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+            if (_options.SubscriberId is not null) {
+                sseRequest.Headers.TryAddWithoutValidation(HubConstants.SubscriberIdHeader, _options.SubscriberId);
+            }
+            if (retryInfo.LastEventId is not null) {
+                sseRequest.Headers.TryAddWithoutValidation(HubConstants.LastEventIdHeader, retryInfo.LastEventId);
+            }
+
+            var httpClient = _httpFactory.CreateClient(HttpClientName);
+            // Do not dispose response at end of call, the returned stream must survive exit from the method call
+            using var response = await httpClient.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            using var stream = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
+            await ReadEvents(stream, retryInfo, cts).ConfigureAwait(false);
+
+            Debug.Assert(cts.IsCancellationRequested, "Event stream processing ended without cancellation, this should not happen.");
         }
 
         /// <summary>
@@ -137,76 +198,45 @@ namespace KdSoft.MessageHub.Client
         /// <param name="cancelToken">Cancellation token to cancel the connection.</param>
         /// <returns>A Task that terminates when the connection is closed.</returns>
         /// <exception cref="InvalidOperationException"></exception>
-        public async Task<Task<string?>> Connect(bool reconnect, string? lastEventId, CancellationToken cancelToken) {
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
-            cts.Token.Register(() => {
-                lock (_syncObj) {
-                    try { cts.Dispose(); }
-                    catch { }
-                    this._cts = null;
-                }
-            });
+        public async Task<string?> StartAsync(bool reconnect, string? lastEventId, CancellationToken cancelToken) {
+            var tcs = new TaskCompletionSource<string?>();
+            var retryInfo = new RetryInfo { LastEventId = lastEventId };
 
-            CancellationTokenSource? tempCts;
-            lock (_syncObj) {
-                if (this._cts is not null && !reconnect) {
-                    throw new InvalidOperationException("Already Connected");
+            try {
+                _ = await _resiliencePipeline.ExecuteAsync(async (CancellationToken ct) => {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    await ProcessEventStream(retryInfo, cts).ConfigureAwait(false);
+                    return retryInfo;
+                }, cancelToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException cex) {
+                if (cancelToken.IsCancellationRequested) {
+                    // ignore explicit cancellation through Disconnect() or cancellation of the main token,
+                    // we expect this to happen when the connection is closed
                 }
-                tempCts = this._cts;
-                this._cts = cts;
+                else {
+                    Log.SseReadError(_logger, cex);
+                    throw;
+                }
+            }
+            catch (Exception ex) {
+                Log.SseReadError(_logger, ex);
+                throw;
             }
 
-            tempCts?.Cancel();
-            try { tempCts?.Dispose(); }
-            catch { }
-
-            using HttpRequestMessage sseRequest = new(HttpMethod.Get, new Uri(_options.BaseUrl, $"Subscribe/{_topic}"));
-            sseRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-            if (_options.SubscriberId is not null) {
-                sseRequest.Headers.TryAddWithoutValidation(HubConstants.SubscriberIdHeader, _options.SubscriberId);
-            }
-            if (lastEventId is not null) {
-                sseRequest.Headers.TryAddWithoutValidation(HubConstants.LastEventIdHeader, lastEventId);
-            }
-
-            var httpClient = _httpFactory.CreateClient(HttpClientName);
-            // Do not dispose response at end of call, the returned stream must survive exit from the method call
-            var response = await httpClient.SendAsync(sseRequest, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var stream = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
-
-            var readTask = ReadEvents(stream, cts.Token);
-            var eventTask = readTask.ContinueWith<string?>(rt => {
-                lock (_syncObj) {
-                    this._cts = null;
-                }
-                try { stream.Dispose(); }
-                catch { }
-                try { response.Dispose(); }
-                catch { }
-                try { cts.Dispose(); }
-                catch { }
-
-                if (rt.IsFaulted) {
-                    Log.SseReadError(_logger, rt.Exception);
-                }
-
-                return rt.Result;
-            });
-
-            return eventTask;
+            return retryInfo.LastEventId;
         }
 
         /// <summary>
         /// Indicates whether the client is currently connected to the message hub.
         /// </summary>
-        public bool IsConnected {
-            get {
-                lock (_syncObj) {
-                    return this._cts is not null;
-                }
-            }
-        }
+        //public bool IsConnected {
+        //    get {
+        //        lock (_syncObj) {
+        //            return this._cts is not null;
+        //        }
+        //    }
+        //}
 
         /// <summary>
         /// Cancels any ongoing operation associated with this instance and disconnects the current session, if one is active.
@@ -215,15 +245,15 @@ namespace KdSoft.MessageHub.Client
         /// disconnection; subsequent calls will return false if no operation is active.</remarks>
         /// <returns>true if an active operation was canceled and the disconnection was successful; otherwise, false if there was
         /// no operation to disconnect.</returns>
-        public bool Disconnect() {
-            lock (_syncObj) {
-                if (this._cts is null) {
-                    return false;
-                }
-                this._cts.Cancel();
-            }
-            return true;
-        }
+        //public bool Disconnect() {
+        //    lock (_syncObj) {
+        //        if (this._cts is null) {
+        //            return false;
+        //        }
+        //        this._cts.Cancel();
+        //    }
+        //    return true;
+        //}
 
         Task<HttpResponseMessage> MakeCall(string subTopic, object? requestMessage, string? recipient, string? correlationId, CancellationToken cancelToken, bool post = false) {
             var message = new Message<object> {
