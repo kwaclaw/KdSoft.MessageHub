@@ -191,15 +191,13 @@ namespace KdSoft.MessageHub.Client
 
         /// <summary>
         /// Connects to the message hub and starts processing incoming events.
-        /// If 'reconnect' is false, an InvalidOperationException will be thrown if the client is already connected.
-        /// If 'reconnect' is true, any existing connection will be cancelled and replaced with the new one.    
         /// </summary>
-        /// <param name="reconnect">Indicates whether to reconnect if already connected.</param>
+        /// <remarks>Do not call concurrently with itself, cancel orwait for the previous call to complete before invoking again.</remarks>
+        /// <param name="lastEventId">The ID of the last event received, used to resume the event stream.</param>
         /// <param name="cancelToken">Cancellation token to cancel the connection.</param>
         /// <returns>A Task that terminates when the connection is closed.</returns>
         /// <exception cref="InvalidOperationException"></exception>
-        public async Task<string?> StartAsync(bool reconnect, string? lastEventId, CancellationToken cancelToken) {
-            var tcs = new TaskCompletionSource<string?>();
+        public async Task<string?> StartAsync(string? lastEventId, CancellationToken cancelToken) {
             var retryInfo = new RetryInfo { LastEventId = lastEventId };
 
             try {
@@ -226,34 +224,6 @@ namespace KdSoft.MessageHub.Client
 
             return retryInfo.LastEventId;
         }
-
-        /// <summary>
-        /// Indicates whether the client is currently connected to the message hub.
-        /// </summary>
-        //public bool IsConnected {
-        //    get {
-        //        lock (_syncObj) {
-        //            return this._cts is not null;
-        //        }
-        //    }
-        //}
-
-        /// <summary>
-        /// Cancels any ongoing operation associated with this instance and disconnects the current session, if one is active.
-        /// </summary>
-        /// <remarks>This method is thread-safe. If called concurrently, only one call will perform the
-        /// disconnection; subsequent calls will return false if no operation is active.</remarks>
-        /// <returns>true if an active operation was canceled and the disconnection was successful; otherwise, false if there was
-        /// no operation to disconnect.</returns>
-        //public bool Disconnect() {
-        //    lock (_syncObj) {
-        //        if (this._cts is null) {
-        //            return false;
-        //        }
-        //        this._cts.Cancel();
-        //    }
-        //    return true;
-        //}
 
         Task<HttpResponseMessage> MakeCall(string subTopic, object? requestMessage, string? recipient, string? correlationId, CancellationToken cancelToken, bool post = false) {
             var message = new Message<object> {
