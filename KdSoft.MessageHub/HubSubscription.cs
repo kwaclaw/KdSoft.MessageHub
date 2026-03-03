@@ -127,7 +127,7 @@ namespace KdSoft.MessageHub
 
             // If we need to catch up, get all messages since lastEventId and replay them into the channel,
             // so they will be processed in order with new messages/
-            if (lastEventId is not null) {
+            if (!string.IsNullOrEmpty(lastEventId)) {
                 // remove all events from the buffer that are older than lastEventId
                 var foundLastEventId = false;
                 while (_lastEventsBuffer.TryDequeue(out var sse)) {
