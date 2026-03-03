@@ -22,26 +22,44 @@ function doClose(eventSource, topic) {
   window.dispatchEvent(event);
 }
 
-export class ListenerOptions {
+export class HubClientOptions {
+  #baseUrl;
+  #responseTimeout;
+  #subscriptionTimeout;
+
   // make sure the storage key is unique for each instance of messageHubClient
-  constructor(storageKey) {
-    this.storageKey = storageKey || 'messageHubSubscriberId';
+  constructor(baseUrl, responseTimeout) {
+    this.#baseUrl = baseUrl;
+    this.#responseTimeout = responseTimeout;
   }
 
-  getSubscriberId() {
-    return globalThis.localStorage.getItem(this.storageKey) || null;
+  get baseUrl() {
+    return this.#baseUrl;
   }
 
-  setSubscriberId(subscriberId) {
-    globalThis.localStorage.setItem(this.storageKey, subscriberId);
+  get responseTimeout() {
+    return this.#responseTimeout;
+  }
+
+  get subscriberId() {
+    return null;
+  }
+  set subscriberId(value) { }
+
+  get subscriptionTimeout() {
+    return this.#subscriptionTimeout;
+  }
+  set subscriptionTimeout(value) {
+    this.#subscriptionTimeout = value;
   }
 }
 
 export class MessageHubClient {
-  //#region Private - private members must be declared before use in the code, otherwise they are not accessible (even with this.#fieldName)
+  //#region Private
+
+  // private members must be declared before use in the code, otherwise they are not accessible(even with this.#fieldName)
 
   #correlationId;
-  #baseUrl;
   #topic;
   #options;
   #topicListener;
@@ -106,7 +124,7 @@ export class MessageHubClient {
       // check if the caller expects a return message/confirmation;
       // we assume this is the case when a non-empty correlation id is set
       if (correlationId) {
-        const callPromise = this.#makeCall(sse.event, result, sender, correlationId)
+        this.#makeCall(sse.event, result, sender, correlationId)
           .then(response => {
             if (!response.ok)
               console.error(`Error handling request event '${sse.event}':`, _stringCouldNotContact);
@@ -137,51 +155,66 @@ export class MessageHubClient {
       window.dispatchEvent(event);
     }, _timeoutMs);
 
-    for await (const { data, event, id } of eventSource) {
-      switch (event) {
-        case '##close':
-          doClose(eventSource, this.topic);
-          console.log(`Topic listener closed: ${this.topic}`);
-          break;
+    let lastEventId = null;
 
-        case '##setSubscriberId':
-          {
-            window.clearTimeout(timerId);
-            const msgParts = data.split('\n');
-            const subscriberId = msgParts[0];
-            // mostly for informational purposes
-            const subscriptionTimeoutMSecs = msgParts[1] || 0;
+    try {
+      for await (const { data, event, id } of eventSource) {
+        lastEventId = id;
 
-            this.#options.setSubscriberId(subscriberId);
+        switch (event) {
+          case '##close':
+            doClose(eventSource, this.topic);
+            console.log(`Topic listener closed: ${this.topic}`);
+            break;
 
-            resolve(eventSource);
+          case '##setSubscriberId':
+            {
+              window.clearTimeout(timerId);
 
-            const newEvent = new CustomEvent('topic-listener-active', {
-              bubbles: true,
-              composed: true,
-              detail: { topic: this.topic }
-            });
-            window.dispatchEvent(newEvent);
+              const msgParts = data.split('\n');
+              const subscriberId = msgParts[0];
+              // mostly for informational purposes
+              const subscriptionTimeoutMSecs = msgParts[1] || 0;
 
-            console.log(`Topic listener subscriber id: ${subscriberId}`);
-          }
-          break;
+              this.#options.subscriberId = subscriberId;
+              this.#options.subscriptionTimeout = subscriptionTimeoutMSecs;
 
-        default:
-          this.#handleEvent({ data, event, id });
-          break;
+              const newEvent = new CustomEvent('topic-listener-active', {
+                bubbles: true,
+                composed: true,
+                detail: { topic: this.topic }
+              });
+              window.dispatchEvent(newEvent);
+
+              console.log(`Topic listener received subscriber id: ${subscriberId}`);
+            }
+            break;
+
+          default:
+            try {
+              await this.#handleEvent({ data, event, id });
+            } catch (error) {
+              console.error(`Error handling event '${event}' with id '${id}':`, error);
+            }
+            break;
+        }
       }
+    } catch (error) {
+      console.error(`Error reading events for topic '${this.topic}':`, error);
     }
-
-    // the read loop ended, so we consider the topic listener closed
-    doClose(eventSource, this.topic);
+    finally {
+      // the read loop ended, so we consider the topic listener closed
+      doClose(eventSource, this.topic);
+      resolve(lastEventId);
+    }
   }
 
-  #connect() {
-    const connectPromise = new Promise((resolve, reject) => {
+  #start(lastEventId) {
+    const runPromise = new Promise((resolve, reject) => {
       console.log(`Topic listener starting: ${this.topic}`);
 
       const options = {
+        headers: {},
         onConnect: () => {
           console.log(`Topic listener connected. : ${this.topic}`);
         },
@@ -196,7 +229,10 @@ export class MessageHubClient {
         const subscriberId = this.subscriberId;
         if (subscriberId) {
           // Pass subscriberId in header instead of this: msgUrl.searchParams.set('subscriberId', subscriberId);
-          options.headers = { 'X-SubscriberId': subscriberId };
+          options.headers['X-SubscriberId'] = subscriberId;
+        }
+        if (lastEventId) {
+          options.headers['Last-Event-ID'] = lastEventId;
         }
         options.url = msgUrl;
         eventSource = createEventSource(options);
@@ -205,12 +241,13 @@ export class MessageHubClient {
         return;
       }
 
+      this.#topicListener = eventSource;
       this.#readEvents(eventSource, resolve, reject).finally(() => {
         console.log(`Topic listener closed. : ${this.topic}`);
       });
     });
 
-    return connectPromise;
+    return runPromise;
   }
 
   #deferredPromise(callPromise, callKey) {
@@ -234,27 +271,30 @@ export class MessageHubClient {
     });
   }
 
+  #validateOptions(options) {
+    if (options instanceof HubClientOptions) {
+      return options;
+    }
+    throw new Error('Invalid options, expected an instance of HubClientOptions.');
+  }
+
   //#endregion
 
-  constructor(baseUrl, topic, options) {
+  constructor(topic, options) {
     this.#correlationId = 0;
-    this.#baseUrl = baseUrl;
     this.#topic = topic;
-    this.#options = options || new ListenerOptions(`messageHub-${topic}-subscriberId`);
+    this.#options = this.#validateOptions(options);
     this.#topicListener = null;
     this.#resolverMap = new Map();
     this.#requestHandlerMap = new Map();
     this.#handleEvent = this.#handleEvent__.bind(this);
   }
 
-  async connect(reconnect) {
-    if (reconnect && this.#topicListener) {
-      this.#topicListener.close();
-      this.#topicListener = null;
+  async start(reconnect) {
+    if (reconnect) {
+      close();
     }
-    if (!this.#topicListener) {
-      this.#topicListener = await this.#connect();
-    }
+    return this.#start();
   }
 
   get isClosed() {
@@ -269,7 +309,7 @@ export class MessageHubClient {
   }
 
   get subscriberId() {
-    return this.#options.getSubscriberId();
+    return this.#options.subscriberId;
   }
 
   get topic() {
@@ -277,7 +317,7 @@ export class MessageHubClient {
   }
 
   get baseUrl() {
-    return this.#baseUrl;
+    return this.#options.baseUrl;
   }
 
   //#region Outgoing SSE Requests

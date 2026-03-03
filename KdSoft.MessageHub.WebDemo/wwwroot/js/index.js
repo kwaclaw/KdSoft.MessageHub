@@ -1,25 +1,40 @@
-﻿import { MessageHubClient } from './messageHubClient.js';
+﻿import { MessageHubClient, HubClientOptions } from './messageHubClient.js';
 
-const summerHubClient = new MessageHubClient(window.location.origin + '/Message/', 'sports/summer/');
-const winterHubClient = new MessageHubClient(window.location.origin + '/Message/', 'sports/winter/');
-const notificationsClient = new MessageHubClient(window.location.origin + '/Message/', 'sports/notification');
+class DemoOptions extends HubClientOptions {
+  #name;
 
-var summerPromise = summerHubClient.connect();
+  getStorageKey(property) {
+    return `messageHub-${this.#name}:${property}`;
+  }
 
-winterHubClient.registerApi('question', payload => {
-  return `Answer to ${payload}`;
-});
-var winterPromise = winterHubClient.connect();
+  constructor(name, baseUrl, responseTimeout) {
+    super(baseUrl, responseTimeout);
+  }
 
-window.addEventListener('topic-message', e => {
-  const span = document.getElementById('response');
-  span.append(`${e.detail.topic}: ${e.detail.message}\n`);
-});
-var notificationsPromise = notificationsClient.connect();
+  get name() {
+    return this.#name;
+  }
 
-await summerPromise;
-await winterPromise;
-await notificationsPromise;
+  get subscriberId() {
+    return globalThis.localStorage.getItem(this.getStorageKey('subscriberId')) || null;
+  }
+
+  set subscriberId(subscriberId) {
+    globalThis.localStorage.setItem(this.getStorageKey('subscriberId'), subscriberId);
+  }
+}
+
+const baseUrl = window.location.origin + '/Message/';
+const lastEventIdStorageBaseKey = 'messageHub-lastEventId-';
+
+const summerOptions = new DemoOptions('summer', baseUrl, 10000);
+const summerHubClient = new MessageHubClient('sports/summer/', summerOptions);
+
+const winterOptions = new DemoOptions('winter', baseUrl, 10000);
+const winterHubClient = new MessageHubClient('sports/winter/', winterOptions);
+
+const notificationsOptions = new DemoOptions('notification', baseUrl, 10000); 
+const notificationsClient = new MessageHubClient('sports/notification', notificationsOptions);
 
 const voidBtn = document.getElementById('oneway');
 voidBtn.addEventListener('click', async () => {
@@ -41,4 +56,38 @@ returnBtn.addEventListener('click', async () => {
     console.error(err);
   }
 });
+
+window.addEventListener('topic-message', e => {
+  const span = document.getElementById('response');
+  const msg = e.detail.message;
+  let spanText;
+  if (msg != null && (typeof msg === 'object') || Array.isArray(msg)) {
+    spanText = JSON.stringify(msg);
+  } else {
+    spanText = msg != null ? msg.toString() : '';
+  }
+  span.append(`${e.detail.topic ?? 'unnamed'}: ${spanText}\n`);
+});
+
+let lastEventId = globalThis.localStorage.getItem(lastEventIdStorageBaseKey + 'summer');
+var summerPromise = summerHubClient.start(lastEventId);
+
+winterHubClient.registerApi('question', payload => {
+  return `Answer to ${payload}`;
+});
+lastEventId = globalThis.localStorage.getItem(lastEventIdStorageBaseKey + 'winter');
+var winterPromise = winterHubClient.start(lastEventId);
+
+lastEventId = globalThis.localStorage.getItem(lastEventIdStorageBaseKey + 'notification');
+var notificationsPromise = notificationsClient.start(lastEventId);
+
+lastEventId = await summerPromise;
+globalThis.localStorage.setItem(lastEventIdStorageBaseKey + 'summer', lastEventId);
+
+lastEventId = await winterPromise;
+globalThis.localStorage.setItem(lastEventIdStorageBaseKey + 'winter', lastEventId);
+
+lastEventId = await notificationsPromise;
+globalThis.localStorage.setItem(lastEventIdStorageBaseKey + 'notification', lastEventId);
+
 
