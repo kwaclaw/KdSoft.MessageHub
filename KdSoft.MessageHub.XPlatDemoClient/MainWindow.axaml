@@ -10,7 +10,12 @@
     <StackPanel>
         <Button>One Way Message</Button>
         <Button>Two Way Message</Button>
-        <TextBlock x:Name="MyTextBlock" MaxHeight="400">
-        </TextBlock>
+        <ScrollViewer MaxHeight="400" Margin="10">
+            <TextBlock 
+                x:Name="MyTextBlock"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+            >
+            </TextBlock>
+        </ScrollViewer>
     </StackPanel>
 </Window>
