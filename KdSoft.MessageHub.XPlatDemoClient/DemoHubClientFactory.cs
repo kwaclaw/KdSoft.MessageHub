@@ -16,8 +16,8 @@ namespace KdSoft.MessageHub.XPlatDemoClient
         }
 
         public DemoHubClient CreateHubClient(string name, string topic) {
-            _options.Value.Name = name;
-            return new DemoHubClient(topic, _options.Value, _httpClientFactory, _loggerFactory.CreateLogger<DemoHubClient>());
+            var optionsClone = _options.Value.Clone(name);
+            return new DemoHubClient(topic, optionsClone, _httpClientFactory, _loggerFactory.CreateLogger<DemoHubClient>());
         }
     }
 }

@@ -18,7 +18,7 @@ namespace KdSoft.MessageHub.XPlatDemoClient
         string _name = "";
         public string Name {
             get => _name;
-            set {
+            private set {
                 _name = value;
                 _subIdFile = string.Format(SubIdFileTemplate, value);
             }
@@ -27,6 +27,12 @@ namespace KdSoft.MessageHub.XPlatDemoClient
         public override string? SubscriberId {
             get => File.Exists(_subIdFile) ? File.ReadAllText(_subIdFile) : null;
             set => File.WriteAllText(_subIdFile, value);
+        }
+
+        public DemoHubClientOptions Clone(string name) {
+            var result = (DemoHubClientOptions)MemberwiseClone();
+            result.Name = name;
+            return result;
         }
     }
 }
