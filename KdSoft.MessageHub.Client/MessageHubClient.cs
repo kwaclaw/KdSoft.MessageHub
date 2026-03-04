@@ -59,7 +59,6 @@ namespace KdSoft.MessageHub.Client
                     MaxRetryAttempts = int.MaxValue,
                     Delay = TimeSpan.FromSeconds(2),
                     MaxDelay = TimeSpan.FromSeconds(60),
-                    // RetryInfo.RetryInterval is based on ReconnectInterval from SseParser
                     DelayGenerator = (delayArgs) => {
                         return ValueTask.FromResult(delayArgs.Outcome.Result?.ReconnectionInterval);
                     },
