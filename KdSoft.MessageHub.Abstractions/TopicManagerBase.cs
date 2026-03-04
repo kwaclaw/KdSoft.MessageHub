@@ -11,11 +11,27 @@ namespace KdSoft.MessageHub.Abstractions
         protected readonly SubscriptionManagerBase<M, S> _subscriptionManager;
 
         public TopicManagerBase(SubscriptionManagerBase<M, S> subscriptionManager) {
-            _topics = new Trie<string, string, T>(GetKeybits);
+            _topics = new Trie<string, string, T>(GetKeybits) {
+                KeyBitComparer = this.KeyBitComparer,
+            };
             this._subscriptionManager = subscriptionManager;
         }
 
+        /// <summary>
+        /// Splits the specified topic string into an array of key segments.
+        /// </summary>
+        /// <param name="topic">The topic string to be split into key segments. Cannot be null or empty.</param>
+        /// <returns>An array of strings containing the key segments derived from the topic.
+        /// The array will be empty if the topic does not contain any valid segments.</returns>
         protected abstract string[] GetKeybits(string topic);
+
+        /// <summary>
+        /// Gets the comparer used to determine the order of key bits represented as strings.
+        /// </summary>
+        /// <remarks>The comparer returned by this property is used for sorting or comparing key bits in
+        /// scenarios where their order is significant. Implementations may provide custom comparison logic to support
+        /// specific ordering requirements.</remarks>
+        protected abstract IComparer<string> KeyBitComparer { get; }
 
         /// <summary>
         /// Retrieves the active subscriptions associated with the specified topic.
