@@ -85,11 +85,17 @@ namespace KdSoft.MessageHub
         /// Posts message with payload of type P to the topic's suscription channels without waiting.
         /// </summary>
         /// <typeparam name="P">Type of payload.</typeparam>
-        /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
+        /// <param name="topic">The topic the message gets posted to. Must be a relativeURL path without a trailing slash.</param>
         /// <param name="message">Message to post.</param>
         /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
         /// <param name="recipientId">If given, only the subscriptions with this ID receives the message.</param>
-        public List<(S, bool)> Post<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? recipientId) {
+        public List<(S, bool)> Post<P>(
+            string topic,
+            [FromBody] Message<P> message,
+            [FromQuery] bool exact,
+            [FromQuery] string? recipientId
+        ) {
+            topic = topic.Trim('/'); // ensure topic is in correct format
             var writeResult = _topicManager.TryWriteMessage<P>(topic, message, exact, recipientId);
 
             foreach (var (sub, posted) in writeResult) {
@@ -106,11 +112,17 @@ namespace KdSoft.MessageHub
         /// Sends message with payload of type P to the topic's suscription channels, waiting until written to the channels.
         /// </summary>
         /// <typeparam name="P">Type of payload.</typeparam>
-        /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
+        /// <param name="topic">The topic the message gets posted to. Must be a relativeURL path without a trailing slash.</param>
         /// <param name="message">Message to send.</param>
         /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
         /// <param name="recipientId">If given, only the subscriptions with this ID receives the message.</param>
-        public async Task<List<S>> Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? recipientId) {
+        public async Task<List<S>> Send<P>(
+            string topic,
+            [FromBody] Message<P> message,
+            [FromQuery] bool exact,
+            [FromQuery] string? recipientId
+        ) {
+            topic = topic.Trim('/'); // ensure topic is in correct format
             var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipientId).ConfigureAwait(false);
             Log.SentToSse(_logger, topic, message.Correlation?.Sender, recipientId);
             return writeResult;
@@ -123,14 +135,20 @@ namespace KdSoft.MessageHub
         /// message handling implementation. The returned list may be empty if no subscribers match the specified
         /// criteria.</remarks>
         /// <typeparam name="P"></typeparam>
-        /// <param name="topic">The name of the topic to which the message will be sent.</param>
+        /// <param name="topic">The topic the message gets posted to. Must be a relativeURL path without a trailing slash.</param>
         /// <param name="requestMessage">The payload of the message to send. This can be any object, or null if no payload is required.</param>
         /// <param name="exact">true to send the message only to subscribers whose topic matches exactly; otherwise, false to allow partial
         /// or pattern-based matches.</param>
         /// <param name="recipientId">An optional identifier specifying a single recipient. If provided, the message is sent only to this
         /// recipient; otherwise, it is sent to all matching subscribers.</param>
         /// <returns>A list of subscribers that received the message, represented by their subscriber identifiers.</returns>
-        public async Task<List<S>> VoidCallAsync<P>(string topic, P? requestMessage, bool exact, string? recipientId = null) {
+        public async Task<List<S>> VoidCallAsync<P>(
+            string topic,
+            P? requestMessage,
+            bool exact,
+            string? recipientId = null
+        ) {
+            topic = topic.Trim('/'); // ensure topic is in correct format
             var message = new Message<P> {
                 Payload = requestMessage
             };
@@ -152,7 +170,7 @@ namespace KdSoft.MessageHub
         /// corresponding subscriber's response or observe a timeout. If no subscribers are available, the returned
         /// dictionary will be empty.</remarks>
         /// <typeparam name="P">The type of the request message to be sent to the subscribers.</typeparam>
-        /// <param name="topic">The name of the topic to which the request message is published.</param>
+        /// <param name="topic">The topic the message gets posted to. Must be a relativeURL path without a trailing slash.</param>
         /// <param name="requestMessage">The request message to send to subscribers. This value can be null if no payload is required.</param>
         /// <param name="exact">true to send the message only to subscribers that exactly match the topic; otherwise, false to include
         /// subscribers of related topics.</param>
@@ -162,7 +180,14 @@ namespace KdSoft.MessageHub
         /// <returns>A dictionary mapping subscriber identifiers to TaskCompletionSource objects, each representing the pending
         /// response from a subscriber.</returns>
         /// <exception cref="InvalidOperationException">Thrown if the method is unable to register the return call for response tracking.</exception>
-        public async Task<ImmutableDictionary<string, TaskCompletionSource<object?>>> ReturnCallAsync<P>(string topic, P? requestMessage, bool exact, string? recipientId = null, TimeSpan responseTimeout = default) {
+        public async Task<ImmutableDictionary<string, TaskCompletionSource<object?>>> ReturnCallAsync<P>(
+            string topic,
+            P? requestMessage,
+            bool exact,
+            string? recipientId = null,
+            TimeSpan responseTimeout = default
+        ) {
+            topic = topic.Trim('/'); // ensure topic is in correct format
             var correlationId = $"{SubscriberId}:{Interlocked.Increment(ref _correlationId)}";
 
             var tcsHolder = new TaskCompletionsHolder([]);

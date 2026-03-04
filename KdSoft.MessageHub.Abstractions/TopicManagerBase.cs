@@ -171,19 +171,20 @@ namespace KdSoft.MessageHub.Abstractions
             return GetSubscriptions(topicBits, subscriberId);
         }
 
-
         /// <summary>
         /// Registers a subscription for the specified topic and subscriber ID.
         /// </summary>
-        /// <param name="topic">The topic to subscribe to.</param>
+        /// <param name="topic">The topic to subscribe to. Leading and trailing slashes will be trimmed.</param>
         /// <param name="subscriberId">The ID of the subscriber.</param>
         /// <param name="inactivityPeriod">The inactivity period for the subscription.</param>
         /// <param name="isAbsoluteTimeout">Whether the timeout is absolute.</param>
         /// <returns></returns>
         public S SubscribeTopic(string topic, string subscriberId, TimeSpan? inactivityPeriod = null, bool? isAbsoluteTimeout = null) {
-            var subscription = _subscriptionManager.ActivateSubscription(subscriberId, inactivityPeriod, isAbsoluteTimeout);
-            var topicNode = _topics.MoveToNode(topic);
+            topic = topic.Trim('/'); // trim leading and trailing slashes, as they do not affect the topic path
+            var topicNode = _topics.MoveToNode(topic);  // calls GetKeyBits() implicitly
             topicNode.Value ??= TopicBase<T>.Create(topic);
+
+            var subscription = _subscriptionManager.ActivateSubscription(subscriberId, inactivityPeriod, isAbsoluteTimeout);
             topicNode.Value.AddSubscription(subscriberId);
             return subscription;
         }
