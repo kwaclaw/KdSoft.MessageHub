@@ -88,9 +88,9 @@ namespace KdSoft.MessageHub
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
         /// <param name="message">Message to post.</param>
         /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
-        /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
-        public List<(S, bool)> Post<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
-            var writeResult = _topicManager.TryWriteMessage<P>(topic, message, exact, subscriberId);
+        /// <param name="recipientId">If given, only the subscriptions with this ID receives the message.</param>
+        public List<(S, bool)> Post<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? recipientId) {
+            var writeResult = _topicManager.TryWriteMessage<P>(topic, message, exact, recipientId);
 
             foreach (var (sub, posted) in writeResult) {
                 if (posted)
@@ -109,10 +109,10 @@ namespace KdSoft.MessageHub
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
         /// <param name="message">Message to send.</param>
         /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
-        /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
-        public async Task<List<S>> Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
-            var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, subscriberId).ConfigureAwait(false);
-            Log.SentToSse(_logger, topic, message.Correlation?.Sender, subscriberId);
+        /// <param name="recipientId">If given, only the subscriptions with this ID receives the message.</param>
+        public async Task<List<S>> Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? recipientId) {
+            var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipientId).ConfigureAwait(false);
+            Log.SentToSse(_logger, topic, message.Correlation?.Sender, recipientId);
             return writeResult;
         }
 
@@ -127,14 +127,14 @@ namespace KdSoft.MessageHub
         /// <param name="requestMessage">The payload of the message to send. This can be any object, or null if no payload is required.</param>
         /// <param name="exact">true to send the message only to subscribers whose topic matches exactly; otherwise, false to allow partial
         /// or pattern-based matches.</param>
-        /// <param name="recipient">An optional identifier specifying a single recipient. If provided, the message is sent only to this
+        /// <param name="recipientId">An optional identifier specifying a single recipient. If provided, the message is sent only to this
         /// recipient; otherwise, it is sent to all matching subscribers.</param>
         /// <returns>A list of subscribers that received the message, represented by their subscriber identifiers.</returns>
-        public async Task<List<S>> VoidCallAsync<P>(string topic, P? requestMessage, bool exact, string? recipient = null) {
+        public async Task<List<S>> VoidCallAsync<P>(string topic, P? requestMessage, bool exact, string? recipientId = null) {
             var message = new Message<P> {
                 Payload = requestMessage
             };
-            var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipient).ConfigureAwait(false);
+            var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipientId).ConfigureAwait(false);
             Log.VoidCall(_logger, topic, writeResult.Select(s => s.SubscriberId));
             return writeResult;
         }
@@ -156,13 +156,13 @@ namespace KdSoft.MessageHub
         /// <param name="requestMessage">The request message to send to subscribers. This value can be null if no payload is required.</param>
         /// <param name="exact">true to send the message only to subscribers that exactly match the topic; otherwise, false to include
         /// subscribers of related topics.</param>
-        /// <param name="recipient">An optional identifier specifying a particular recipient. If null, the message is sent to all matching
+        /// <param name="recipientId">An optional identifier specifying a particular recipient. If null, the message is sent to all matching
         /// subscribers.</param>
         /// <param name="responseTimeout">The maximum duration to wait for responses from subscribers before canceling the operation.</param>
         /// <returns>A dictionary mapping subscriber identifiers to TaskCompletionSource objects, each representing the pending
         /// response from a subscriber.</returns>
         /// <exception cref="InvalidOperationException">Thrown if the method is unable to register the return call for response tracking.</exception>
-        public async Task<ImmutableDictionary<string, TaskCompletionSource<object?>>> ReturnCallAsync<P>(string topic, P? requestMessage, bool exact, string? recipient = null, TimeSpan responseTimeout = default) {
+        public async Task<ImmutableDictionary<string, TaskCompletionSource<object?>>> ReturnCallAsync<P>(string topic, P? requestMessage, bool exact, string? recipientId = null, TimeSpan responseTimeout = default) {
             var correlationId = $"{SubscriberId}:{Interlocked.Increment(ref _correlationId)}";
 
             var tcsHolder = new TaskCompletionsHolder([]);
@@ -179,7 +179,7 @@ namespace KdSoft.MessageHub
                     Payload = requestMessage
                 };
 
-                var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipient).ConfigureAwait(false);
+                var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipientId).ConfigureAwait(false);
                 var builder = ImmutableDictionary.CreateBuilder<string, TaskCompletionSource<object?>>();
                 foreach (var subscriber in writeResult) {
                     var tcs = new TaskCompletionSource<object?>();

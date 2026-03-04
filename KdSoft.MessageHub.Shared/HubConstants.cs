@@ -9,6 +9,7 @@
         public const string CloseEvent = "##close";
         public const string TopicSeparator = "/";
         public const string SubscriberIdHeader = "X-Subscriber-Id";
+        public const string RecipientIdHeader = "X-Recipient-Id";
         /// <summary>
         /// Represents the HTTP header name used to specify the inactivity period in requests or responses.
         /// </summary>

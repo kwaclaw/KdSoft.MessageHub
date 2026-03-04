@@ -45,10 +45,12 @@ namespace KdSoft.MessageHub
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
         /// <param name="message">Message to post.</param>
         /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
-        /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
-        protected IActionResult Post<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
+        /// <param name="recipientId">If given, only the subscriptions with this ID receives the message.</param>
+        protected IActionResult Post<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? recipientId) {
+            // recommended to use header instead of query parameter to keep recipientId protected
+            recipientId ??= Request.Headers[HubConstants.RecipientIdHeader];
             try {
-                var writeResult = _hubMessageService.Post(topic, message, exact, subscriberId);
+                var writeResult = _hubMessageService.Post(topic, message, exact, recipientId);
                 return Ok(writeResult);
             }
             catch (Exception ex) {
@@ -63,10 +65,12 @@ namespace KdSoft.MessageHub
         /// <param name="topic">The topic the message gets posted to. Must be a URL path.</param>
         /// <param name="message">Message to send.</param>
         /// <param name="exact">If true, topic must match exactly; otherwise, ancestor topics are included.</param>
-        /// <param name="subscriberId">If given, only the subscriptions with this ID receives the message.</param>
-        protected async Task<IActionResult> Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? subscriberId) {
+        /// <param name="recipientId">If given, only the subscriptions with this ID receives the message.</param>
+        protected async Task<IActionResult> Send<P>(string topic, [FromBody] Message<P> message, [FromQuery] bool exact, [FromQuery] string? recipientId) {
+            // recommended to use header instead of query parameter to keep recipientId protected
+            recipientId ??= Request.Headers[HubConstants.RecipientIdHeader];
             try {
-                await _hubMessageService.Send(topic, message, exact, subscriberId).ConfigureAwait(false);
+                await _hubMessageService.Send(topic, message, exact, recipientId).ConfigureAwait(false);
                 return Ok();
             }
             catch (Exception ex) {

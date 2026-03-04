@@ -87,7 +87,8 @@ export class MessageHubClient {
     const callTopic = subtopic ? `${this.topic}/${subtopic}` : this.topic;
     var callUrl = new URL(`${action}/${callTopic}`, this.baseUrl || window.location.origin);
     if (recipient) {
-      callUrl.searchParams.set('subscriberId', recipient);
+      //callUrl.searchParams.set('recipientId', recipient);
+      callOptions.headers['X-Recipient-Id'] = recipient;
     }
     return fetch(callUrl, callOptions);
   }

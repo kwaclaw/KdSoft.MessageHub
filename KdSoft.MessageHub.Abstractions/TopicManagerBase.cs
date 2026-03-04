@@ -180,7 +180,7 @@ namespace KdSoft.MessageHub.Abstractions
         /// subscriptions that match an ancestor topic will not receive the message.</param>
         /// <param name="msg">The message to send.</param>
         /// <param name="topic">The topic to send the message to.</param>
-        /// <param name="subscriberId">If provided, only the subscriptions with the given subscriber ID will receive the message.</param>
+        /// <param name="recipientId">If provided, only the subscriptions with the given subscriber ID will receive the message.</param>
         /// <remarks>
         /// The message will not be sent back to the sender, if the sender is known via the message correlation sender ID.
         /// If <paramref name="exact"/> is false (default), then this means that if a message is sent to a topic, only
@@ -194,10 +194,10 @@ namespace KdSoft.MessageHub.Abstractions
         /// Or, if a message is sent to "sports", only Subscription C will receive the message.
         /// Or, if a message is sent to "sports/summer", only Subscription C will receive the message.
         /// </remarks>
-        public List<(S, bool)> TryWriteMessage<P>(string topic, Message<P> msg, bool exact = false, string? subscriberId = null) {
+        public List<(S, bool)> TryWriteMessage<P>(string topic, Message<P> msg, bool exact = false, string? recipientId = null) {
             var result = new List<(S, bool)>();
             var sender = msg.Correlation?.Sender;
-            foreach (var (subscription, topicBits) in GetSubscriptions(topic, exact, subscriberId)) {
+            foreach (var (subscription, topicBits) in GetSubscriptions(topic, exact, recipientId)) {
                 // do not send the message back to the sender
                 if (subscription.SubscriberId == sender)
                     continue;
@@ -208,11 +208,11 @@ namespace KdSoft.MessageHub.Abstractions
         }
 
         /// <inheritdoc cref="TryWriteMessage{P}"/>
-        public async Task<List<S>> WriteMessageAsync<P>(string topic, Message<P> msg, bool exact = false, string? subscriberId = null) {
+        public async Task<List<S>> WriteMessageAsync<P>(string topic, Message<P> msg, bool exact = false, string? recipientId = null) {
             List<Task>? taskList = null;
             var result = new List<S>();
             var sender = msg.Correlation?.Sender;
-            foreach (var (subscription, topicBits) in GetSubscriptions(topic, exact, subscriberId)) {
+            foreach (var (subscription, topicBits) in GetSubscriptions(topic, exact, recipientId)) {
                 // do not send the message back to the sender
                 if (subscription.SubscriberId == sender)
                     continue;

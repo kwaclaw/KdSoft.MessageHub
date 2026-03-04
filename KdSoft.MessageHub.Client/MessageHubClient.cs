@@ -233,11 +233,17 @@ namespace KdSoft.MessageHub.Client
 
             subTopic = subTopic.Trim('/');
             var callTopic = string.IsNullOrEmpty(subTopic) ? _topic : $"{_topic}/{subTopic}";
-            var query = string.IsNullOrEmpty(recipient) ? "" : $"?subscriberId={recipient}";
-            var callUri = new Uri(_options.BaseUrl, $"{(post ? "Post" : "Send")}/{callTopic}{query}");
+            //var query = string.IsNullOrEmpty(recipient) ? "" : $"?recipientId={recipient}";
+            //var callUri = new Uri(_options.BaseUrl, $"{(post ? "Post" : "Send")}/{callTopic}{query}");
+            var callUri = new Uri(_options.BaseUrl, $"{(post ? "Post" : "Send")}/{callTopic}");
+            var request = new HttpRequestMessage(HttpMethod.Post, callUri);
+            if (!string.IsNullOrEmpty(recipient)) {
+                request.Headers.TryAddWithoutValidation(HubConstants.RecipientIdHeader, recipient);
+            }
+            request.Content = JsonContent.Create(message, options: _options.SerializerOptions);
 
             var client = _httpFactory.CreateClient(HttpClientName);
-            return client.PostAsync(callUri, JsonContent.Create(message), cancelToken);
+            return client.SendAsync(request, cancelToken);
         }
 
         async Task HandleSseMessage(string eventType, string? eventId, Message<P>? message, CancellationToken cancelToken) {
