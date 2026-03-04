@@ -16,8 +16,9 @@ namespace KdSoft.MessageHub.ConsoleDemoClient
             this._loggerFactory = loggerFactory;
         }
 
-        public DemoHubClient CreateHubClient(string topic) {
-            return new DemoHubClient(topic, _options.Value, _httpClientFactory, _loggerFactory.CreateLogger<DemoHubClient>());
+        public DemoHubClient CreateHubClient(string name, string topic) {
+            var optionsClone = _options.Value.Clone(name);
+            return new DemoHubClient(topic, optionsClone, _httpClientFactory, _loggerFactory.CreateLogger<DemoHubClient>());
         }
     }
 }

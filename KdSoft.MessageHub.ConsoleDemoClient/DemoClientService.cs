@@ -14,8 +14,8 @@ namespace KdSoft.MessageHub.ConsoleDemoClient
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
-            var summerHubClient = _factory.CreateHubClient("sports/summer");
-            var winterHubClient = _factory.CreateHubClient("sports/winter");
+            var summerHubClient = _factory.CreateHubClient("summer", "sports/summer");
+            var winterHubClient = _factory.CreateHubClient("winter", "sports/winter");
 
             var summerTask = summerHubClient.StartAsync(null, stoppingToken);
 

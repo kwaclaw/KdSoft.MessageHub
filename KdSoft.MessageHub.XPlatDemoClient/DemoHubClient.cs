@@ -15,24 +15,15 @@ namespace KdSoft.MessageHub.XPlatDemoClient
         const string SubIdFileTemplate = @"C:\Temp\XPlatDemoClientSubscriberId-{0}.txt";
         string _subIdFile = "";
 
-        string _name = "";
-        public string Name {
-            get => _name;
-            private set {
-                _name = value;
-                _subIdFile = string.Format(SubIdFileTemplate, value);
-            }
+        protected override void InitName(string value) {
+            base.InitName(value);
+            var validFileNameStr = string.Join("_", value.Split(Path.GetInvalidFileNameChars()));
+            _subIdFile = string.Format(SubIdFileTemplate, validFileNameStr);
         }
 
         public override string? SubscriberId {
             get => File.Exists(_subIdFile) ? File.ReadAllText(_subIdFile) : null;
             set => File.WriteAllText(_subIdFile, value);
-        }
-
-        public DemoHubClientOptions Clone(string name) {
-            var result = (DemoHubClientOptions)MemberwiseClone();
-            result.Name = name;
-            return result;
         }
     }
 }
