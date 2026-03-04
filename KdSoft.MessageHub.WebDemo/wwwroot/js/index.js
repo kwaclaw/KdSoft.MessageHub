@@ -3,12 +3,13 @@
 class DemoOptions extends HubClientOptions {
   #name;
 
-  getStorageKey(property) {
+  #getStorageKey(property) {
     return `messageHub-${this.#name}:${property}`;
   }
 
   constructor(name, baseUrl, responseTimeout) {
     super(baseUrl, responseTimeout);
+    this.#name = name;
   }
 
   get name() {
@@ -16,11 +17,11 @@ class DemoOptions extends HubClientOptions {
   }
 
   get subscriberId() {
-    return globalThis.localStorage.getItem(this.getStorageKey('subscriberId')) || null;
+    return globalThis.localStorage.getItem(this.#getStorageKey('subscriberId')) || null;
   }
 
   set subscriberId(subscriberId) {
-    globalThis.localStorage.setItem(this.getStorageKey('subscriberId'), subscriberId);
+    globalThis.localStorage.setItem(this.#getStorageKey('subscriberId'), subscriberId);
   }
 }
 
