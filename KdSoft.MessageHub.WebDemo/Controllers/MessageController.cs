@@ -11,13 +11,13 @@ namespace KdSoft.MessageHub.WebDemo.Controllers
         }
 
         [HttpPost]
-        public IActionResult Post(string topic, [FromBody] Message<dynamic> message, [FromQuery] bool exact, [FromQuery] string? recipientId) {
-            return Post<dynamic>(topic, message, exact, recipientId);
+        public IActionResult Post(string topic, [FromBody] Message<dynamic> message, [FromQuery] bool exact) {
+            return Post<dynamic>(topic, message, exact);
         }
 
         [HttpPost]
-        public Task<IActionResult> Send(string topic, [FromBody] Message<dynamic> message, [FromQuery] bool exact, [FromQuery] string? recipientId) {
-            return Send<dynamic>(topic, message, exact, recipientId);
+        public Task<IActionResult> Send(string topic, [FromBody] Message<dynamic> message, [FromQuery] bool exact) {
+            return Send<dynamic>(topic, message, exact);
         }
     }
 }
