@@ -25,7 +25,6 @@ function doClose(eventSource, topic) {
 export class HubClientOptions {
   #baseUrl;
   #responseTimeout;
-  #subscriptionTimeout;
 
   // make sure the storage key is unique for each instance of messageHubClient
   constructor(baseUrl, responseTimeout) {
@@ -45,13 +44,6 @@ export class HubClientOptions {
     return null;
   }
   set subscriberId(value) { }
-
-  get subscriptionTimeout() {
-    return this.#subscriptionTimeout;
-  }
-  set subscriptionTimeout(value) {
-    this.#subscriptionTimeout = value;
-  }
 }
 
 export class MessageHubClient {
@@ -63,6 +55,7 @@ export class MessageHubClient {
   #topic;
   #options;
   #topicListener;
+  #subscriptionTimeout;
   #resolverMap;
   #requestHandlerMap;
   #handleEvent;
@@ -178,7 +171,7 @@ export class MessageHubClient {
               const subscriptionTimeoutMSecs = msgParts[1] || 0;
 
               this.#options.subscriberId = subscriberId;
-              this.#options.subscriptionTimeout = subscriptionTimeoutMSecs;
+              this.#subscriptionTimeout = subscriptionTimeoutMSecs;
 
               const newEvent = new CustomEvent('topic-listener-active', {
                 bubbles: true,
@@ -319,6 +312,10 @@ export class MessageHubClient {
 
   get baseUrl() {
     return this.#options.baseUrl;
+  }
+
+  get subscriptionTimeout() {
+    return this.#subscriptionTimeout;
   }
 
   //#region Outgoing SSE Requests

@@ -80,13 +80,14 @@ namespace KdSoft.MessageHub.Client
         {
             public string? LastEventId { get; set; }
             public TimeSpan ReconnectionInterval { get; set; } = TimeSpan.FromSeconds(3); // Default SSE retry
+            public TimeSpan? SubscriptionTimeout { get; set; }
         }
 
         record struct ParsedEvent(
             HubEventType EventType,
             Message<P>? Message = null,
             string? SubscriberId = null,
-            int? TimeoutMs = null,
+            int? SubscriptionTimeoutMs = null,
             string? RawMessage = null
         );
 
@@ -99,13 +100,13 @@ namespace KdSoft.MessageHub.Client
                         return new ParsedEvent(HubEventType.Close);
                     case HubConstants.SubscriberIdEvent:
                         var eventData = Encoding.UTF8.GetString(bytes);
-                        var (subscriberId, timeoutMsStr) = eventData?.Split('\n') switch {
+                        var (subscriberId, subTimeoutMsStr) = eventData?.Split('\n') switch {
                             [var subId] => (subId, null),
-                            [var subId, var toMs] => (subId, toMs),
+                            [var subId, var subToMs] => (subId, subToMs),
                             _ => (null, null)
                         };
-                        if (int.TryParse(timeoutMsStr, out var timeoutMs)) {
-                            return new ParsedEvent(HubEventType.SubscriberId, null, subscriberId, timeoutMs);
+                        if (int.TryParse(subTimeoutMsStr, out var subTimeoutMs)) {
+                            return new ParsedEvent(HubEventType.SubscriberId, null, subscriberId, subTimeoutMs);
                         }
                         return new ParsedEvent(HubEventType.SubscriberId, null, subscriberId);
                     default:
@@ -142,6 +143,9 @@ namespace KdSoft.MessageHub.Client
                             }
                             else {
                                 _options.SubscriberId = item.Data.SubscriberId;
+                            }
+                            if (item.Data.SubscriptionTimeoutMs != null) {
+                                retryInfo.SubscriptionTimeout = TimeSpan.FromMilliseconds(item.Data.SubscriptionTimeoutMs.Value);
                             }
                             break;
                         case HubEventType.Error:
