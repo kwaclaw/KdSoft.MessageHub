@@ -229,7 +229,7 @@ export class MessageHubClient {
         const subscriberId = this.subscriberId;
         if (subscriberId) {
           // Pass subscriberId in header instead of this: msgUrl.searchParams.set('subscriberId', subscriberId);
-          options.headers['X-SubscriberId'] = subscriberId;
+          options.headers['X-Subscriber-Id'] = subscriberId;
         }
         if (lastEventId) {
           options.headers['Last-Event-ID'] = lastEventId;
