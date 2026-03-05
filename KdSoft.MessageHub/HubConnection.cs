@@ -82,7 +82,7 @@ namespace KdSoft.MessageHub
             if (remainingMSecs > 500) {
                 timeoutMSecs = $"data:{remainingMSecs}\n";
             }
-            string msg = $"event:{HubConstants.SubscriberIdEvent}\nid:-1\ndata:{subscriberId}\n{timeoutMSecs}\n";
+            string msg = $"event:{HubConstants.SubscriberIdEvent}\nid:\ndata:{subscriberId}\n{timeoutMSecs}\n";
 
             await _response.WriteAsync(msg, CancelToken).ConfigureAwait(false);
             await _response.Body.FlushAsync(CancelToken).ConfigureAwait(false);
