@@ -153,7 +153,10 @@ namespace KdSoft.MessageHub
                 Payload = requestMessage
             };
             var writeResult = await _topicManager.WriteMessageAsync<P>(topic, message, exact, recipientId).ConfigureAwait(false);
-            Log.VoidCall(_logger, topic, writeResult.Select(s => s.SubscriberId));
+            if (_logger.IsEnabled(LogLevel.Information)) {
+                var subscriberIds = writeResult.Select(s => s.SubscriberId);
+                Log.VoidCall(_logger, topic, subscriberIds);
+            }
             return writeResult;
         }
 
@@ -211,7 +214,10 @@ namespace KdSoft.MessageHub
                     builder.Add(new KeyValuePair<string, TaskCompletionSource<object?>>(subscriber.SubscriberId, tcs));
                 }
                 tcsHolder.Value = builder.ToImmutable();
-                Log.ReturnCall(_logger, topic, writeResult.Select(s => s.SubscriberId));
+                if (_logger.IsEnabled(LogLevel.Information)) {
+                    var subscriberIds = writeResult.Select(s => s.SubscriberId);
+                    Log.ReturnCall(_logger, topic, subscriberIds);
+                }
 
                 using var timeoutSource = new CancellationTokenSource(responseTimeout);
                 timeoutSource.Token.Register(() => {
@@ -314,10 +320,10 @@ namespace KdSoft.MessageHub
             [LoggerMessage(EventId = 19, Level = LogLevel.Information, Message = "Sent to '{Topic}': '{Sender}' -> '{SubscriberId}'")]
             public static partial void SentToSse(ILogger logger, string topic, string? sender, string? subscriberId);
 
-            [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Server Void Call to '{Topic}': -> '{SubscriberIds}'")]
+            [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Server Void Call to '{Topic}': -> '{SubscriberIds}'", SkipEnabledCheck = true)]
             public static partial void VoidCall(ILogger logger, string topic, IEnumerable<string> subscriberIds);
 
-            [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "Server Return Call to '{Topic}': -> '{SubscriberIds}'")]
+            [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "Server Return Call to '{Topic}': -> '{SubscriberIds}'", SkipEnabledCheck = true)]
             public static partial void ReturnCall(ILogger logger, string topic, IEnumerable<string> subscriberIds);
 
             [LoggerMessage(EventId = 22, Level = LogLevel.Information, Message = "Completed Return Call to '{Topic}' from '{SubscriberId}'")]
