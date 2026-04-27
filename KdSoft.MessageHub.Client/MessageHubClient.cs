@@ -204,7 +204,7 @@ namespace KdSoft.MessageHub.Client
             var retryInfo = new RetryInfo { LastEventId = lastEventId };
 
             try {
-                _ = await _resiliencePipeline.ExecuteAsync(async (CancellationToken ct) => {
+                _ = await _resiliencePipeline.ExecuteAsync(async ct => {
                     using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     await ProcessEventStream(retryInfo, cts).ConfigureAwait(false);
                     return retryInfo;
