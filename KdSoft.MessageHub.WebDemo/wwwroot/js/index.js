@@ -200,10 +200,10 @@ function renderTabs(activeTopic) {
   }
 }
 
-subscribeBtn.addEventListener('click', async () => {
+function handleSubscribeEvent(topic) {
   try {
-    if (!subscribeTxt.value) return;
-    const normalizedTopic = subscribeTxt.value.toLowerCase().replace(/\/+$/, '');
+    if (!topic) return;
+    const normalizedTopic = topic.toLowerCase().replace(/\/+$/, '');
 
     const started = startSubscription(normalizedTopic);
     if (started) {
@@ -217,5 +217,16 @@ subscribeBtn.addEventListener('click', async () => {
   } catch (err) {
     console.error(err);
   }
+}
+
+subscribeBtn.addEventListener('click', () => {
+  handleSubscribeEvent(subscribeTxt.value);
 });
 
+subscribeTxt.addEventListener('keypress', () => {
+  if (event.key === 'Enter') {
+    // Cancel the default action, if needed
+    event.preventDefault();
+    handleSubscribeEvent(subscribeTxt.value);
+  }
+});
