@@ -49,7 +49,8 @@ function startSubscription(normalizedTopic) {
 }
 
 window.addEventListener('topic-message', e => {
-  const span = document.getElementById('response');
+  const tabContentId = `tab-content-${e.detail.hubclient.topic}`;
+  const span = document.getElementById(tabContentId).querySelector('#response');
   const msg = e.detail.message;
   let spanText;
   if (msg != null && (typeof msg === 'object') || Array.isArray(msg)) {
@@ -57,7 +58,7 @@ window.addEventListener('topic-message', e => {
   } else {
     spanText = msg != null ? msg.toString() : '';
   }
-  span.append(`${e.detail.topic ?? 'unnamed'}: ${spanText}\n`);
+  span.append(`${e.detail.subtopic ?? 'unnamed'}: ${spanText}\n`);
 });
 
 const subscribeBtn = document.getElementById('subscribe-btn');
@@ -91,10 +92,11 @@ function addTab(normalizedTopic) {
       const hubClient = subscriptions.get(normalizedTopic);
       if (hubClient) {
         const input = tabPane.querySelector('input.twoway');
-        const result = await hubClient.returnCall('question', input.value);
+        const [subtopic, msg] = input.value.split('/');
+        const result = await hubClient.returnCall(subtopic, msg);
         const resultJson = JSON.stringify(result);
         const span = tabPane.querySelector('#response');
-        span.append(`Response to question: ${resultJson}\n`);
+        span.append(`Response to ${subtopic ?? 'unnamed'}: ${resultJson}\n`);
       }
     } catch (err) {
       console.error(err);
