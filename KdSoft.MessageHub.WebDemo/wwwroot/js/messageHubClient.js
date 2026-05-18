@@ -348,7 +348,7 @@ export class MessageHubClient {
     const event = new CustomEvent('topic-message', {
       bubbles: true,
       composed: true,
-      detail: { topic: subtopic, message: msg }
+      detail: { hubclient: this, subtopic, message: msg }
     });
     window.dispatchEvent(event);
   }
