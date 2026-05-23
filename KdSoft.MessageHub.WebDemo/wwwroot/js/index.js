@@ -1,5 +1,7 @@
 ﻿import { MessageHubClient, HubClientOptions } from './messageHubClient.js';
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 class DemoOptions extends HubClientOptions {
   #name;
 
@@ -30,6 +32,16 @@ const lastEventIdStorageBaseKey = 'messageHub-lastEventId-';
 const defaultTimeout = 10000;
 const subscriptions = new Map();
 
+function parseReceivedMessage(receivedMsg) {
+  let msg;
+  if (receivedMsg != null && (typeof receivedMsg === 'object') || Array.isArray(receivedMsg)) {
+    msg = JSON.stringify(receivedMsg);
+  } else {
+    msg = receivedMsg != null ? receivedMsg.toString() : '';
+  }
+  return msg;
+}
+
 function startSubscription(normalizedTopic) {
   if (subscriptions.has(normalizedTopic)) {
     return null;
@@ -40,6 +52,13 @@ function startSubscription(normalizedTopic) {
   const hubClient = new MessageHubClient(normalizedTopic, options);
   subscriptions.set(normalizedTopic, hubClient);
 
+  hubClient.addEventListener('message-received', e => {
+    const tabContentId = `tab-content-${e.detail.hubclient.topic}`;
+    const span = document.getElementById(tabContentId).querySelector('#response');
+    const spanText = parseReceivedMessage(e.detail.message);
+    span.append(`[${new Date().toLocaleString()}] Received message on subtopic '${e.detail.subtopic ?? ''}': ${spanText}\n`)
+  });
+   
   const lastEventId = globalThis.localStorage.getItem(lastEventIdStorageBaseKey + randomName);
   const startPromise = hubClient.start(lastEventId);
   return startPromise.then(eventId => {
@@ -47,19 +66,6 @@ function startSubscription(normalizedTopic) {
     return eventId;
   });
 }
-
-window.addEventListener('topic-message', e => {
-  const tabContentId = `tab-content-${e.detail.hubclient.topic}`;
-  const span = document.getElementById(tabContentId).querySelector('#response');
-  const msg = e.detail.message;
-  let spanText;
-  if (msg != null && (typeof msg === 'object') || Array.isArray(msg)) {
-    spanText = JSON.stringify(msg);
-  } else {
-    spanText = msg != null ? msg.toString() : '';
-  }
-  span.append(`${e.detail.subtopic ?? 'unnamed'}: ${spanText}\n`);
-});
 
 const subscribeBtn = document.getElementById('subscribe-btn');
 const subscribeTxt = document.getElementById('subscribe-txt');
@@ -74,6 +80,7 @@ function addTab(normalizedTopic) {
 
   const clonedContent = tabContentTemplate.content.cloneNode(true);
   clonedContent.firstElementChild.id = tabContentId;
+
   clonedContent.querySelector('.oneway.send-btn').addEventListener('click', async () => {
     try {
       const tabPane = document.getElementById(tabContentId);
@@ -86,17 +93,38 @@ function addTab(normalizedTopic) {
       console.error(err);
     }
   });
+
   clonedContent.querySelector('.twoway.send-btn').addEventListener('click', async () => {
     try {
-      const tabPane = document.getElementById(tabContentId);
       const hubClient = subscriptions.get(normalizedTopic);
       if (hubClient) {
+        const tabPane = document.getElementById(tabContentId);
         const input = tabPane.querySelector('input.twoway');
         const [subtopic, msg] = input.value.split('/');
-        const result = await hubClient.returnCall(subtopic, msg);
-        const resultJson = JSON.stringify(result);
+        const response = await hubClient.returnCall(subtopic, msg);
+        const spanText = parseReceivedMessage(response);
         const span = tabPane.querySelector('#response');
-        span.append(`Response to ${subtopic ?? 'unnamed'}: ${resultJson}\n`);
+        span.append(`[${new Date().toLocaleString()}] Received response on subtopic '${subtopic}': ${spanText}\n`);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  });
+
+  clonedContent.querySelector('.response.register-btn').addEventListener('click', async () => {
+    try {''
+      const hubClient = subscriptions.get(normalizedTopic);
+      if (hubClient) {
+        const tabPane = document.getElementById(tabContentId);
+        const input = tabPane.querySelector('input.response');
+        const [subtopic, response] = input.value.split('/');
+        await hubClient.registerApi(subtopic, async receivedMsg => {
+          const tabPane = document.getElementById(tabContentId);
+          const span = tabPane.querySelector('#response');
+          span.append(`[${new Date().toLocaleString()}] Received two-way call on subtopic '${subtopic}': ${receivedMsg}\n`);
+          await sleep(100);
+          return response;
+        });
       }
     } catch (err) {
       console.error(err);

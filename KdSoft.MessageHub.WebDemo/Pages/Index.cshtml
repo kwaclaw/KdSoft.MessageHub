@@ -20,15 +20,15 @@
         <div class="h-100 d-flex flex-column">
             <div class="d-flex">
                 <button class="oneway send-btn btn btn-secondary" style="width:22ch">Send One-Way</button>
-                <input type="text" class="oneway form-control ms-2" placeholder="Enter message to send" />
+                <input type="text" class="oneway form-control ms-2" placeholder="Enter one-way message" />
             </div>
             <div class="d-flex mt-1">
                 <button class="twoway send-btn btn btn-secondary" style="width:22ch">Send Two-Way</button>
-                <input type="text" class="twoway form-control ms-2" placeholder="Message format: '<subtopic>/payload'" />
+                <input type="text" class="twoway form-control ms-2" placeholder="Message format: '[subtopic/]payload'" />
             </div>
             <div class="d-flex mt-1">
-                <label class="twoway form-label mt-1" style="width:22ch">Two-Way Response</label>
-                <input type="text" class="response form-control ms-2" placeholder="Enter response to reply with" />
+                <button class="response register-btn btn btn-secondary" style="width:22ch">Register Response</button>
+                <input type="text" class="response form-control ms-2" placeholder="Registration format: '[subtopic/]response'" />
             </div>
             <h3 class="mt-2">Messages</h3>
             <div class="message-pane flex-grow-1 border border-primary">
