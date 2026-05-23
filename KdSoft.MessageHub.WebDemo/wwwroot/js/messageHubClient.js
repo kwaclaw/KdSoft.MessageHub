@@ -46,7 +46,7 @@ export class HubClientOptions {
   set subscriberId(value) { }
 }
 
-export class MessageHubClient {
+export class MessageHubClient extends EventTarget {
   //#region Private
 
   // private members must be declared before use in the code, otherwise they are not accessible(even with this.#fieldName)
@@ -132,8 +132,13 @@ export class MessageHubClient {
     }
 
     // no registered method for the event, so we call the generic handler,
-    // which will dispatch a 'topic-message' event for the application to handle
-    this.message(sse.event, msg?.payload);
+    // which will dispatch a 'message-received' event for the application to handle
+    const event = new CustomEvent('message-received', {
+      bubbles: true,
+      composed: true,
+      detail: { hubclient: this, subtopic: sse.event, message: msg?.payload }
+    });
+    this.dispatchEvent(event);
   }
 
   async #readEvents(eventSource, resolve, reject) {
@@ -275,6 +280,8 @@ export class MessageHubClient {
   //#endregion
 
   constructor(topic, options) {
+    super();
+
     this.#correlationId = 0;
     this.#topic = topic;
     this.#options = this.#validateOptions(options);
@@ -343,15 +350,6 @@ export class MessageHubClient {
   //#endregion
 
   //#region Incoming Requests
-
-  message(subtopic, msg) {
-    const event = new CustomEvent('topic-message', {
-      bubbles: true,
-      composed: true,
-      detail: { hubclient: this, subtopic, message: msg }
-    });
-    window.dispatchEvent(event);
-  }
 
   // The method must not throw exceptions, that is, it must handle its own exceptions.
   // The return value must be serializable as JSON, both in the case of success or failure.
