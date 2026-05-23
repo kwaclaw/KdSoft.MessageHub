@@ -302,12 +302,12 @@ export class MessageHubClient {
     }
   }
 
-  get subscriberId() {
-    return this.#options.subscriberId;
-  }
-
   get topic() {
     return this.#topic;
+  }
+
+  get subscriberId() {
+    return this.#options.subscriberId;
   }
 
   get baseUrl() {
@@ -357,15 +357,31 @@ export class MessageHubClient {
   // The return value must be serializable as JSON, both in the case of success or failure.
   // It is the caller's responsibility to understand from the result if an error occurred.
   registerApi(methodName, method) {
+    methodName = methodName?.trim() ?? '';
     if (this.#requestHandlerMap.has(methodName)) {
-      throw new Error(`Method '${methodName}' is already registered.`);
+      return false;
     }
     // make sure exactly one event source listener is registered for the subtopic
     this.#requestHandlerMap.set(methodName, method);
+    return true;
   }
 
   unregisterApi(methodName) {
+    methodName = methodName?.trim() ?? '';
     return this.#requestHandlerMap.delete(methodName);
+  }
+
+  getApis() {
+    return this.#requestHandlerMap[Symbol.iterator]();
+  }
+
+  hasApi(methodName) {
+    methodName = methodName?.trim() ?? '';
+    return this.#requestHandlerMap.has(methodName);
+  }
+
+  clearApis() {
+    this.#requestHandlerMap.clear();
   }
 
   //#endregion

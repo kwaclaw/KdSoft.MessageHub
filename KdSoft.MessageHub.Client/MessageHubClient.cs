@@ -65,6 +65,12 @@ namespace KdSoft.MessageHub.Client
                 }).Build();
         }
 
+        public string Topic => _topic;
+
+        public string? SubscriberId => _options.SubscriberId;
+
+        public Uri BaseUrl => _options.BaseUrl;
+
         public string HttpClientName { get; }
 
         enum HubEventType
@@ -402,31 +408,49 @@ namespace KdSoft.MessageHub.Client
         /// <remarks>Use this method to add new API methods at runtime, enabling flexible request handling
         /// based on method names. If a method with the same name is already registered, this method does not overwrite
         /// the existing registration.</remarks>
-        /// <param name="methodName">The name of the API method to register. This value cannot be null or consist only of white-space characters.</param>
+        /// <param name="methodName">The name of the API method to register. Leading or trailing whitespace will be ignored and trimmed.</param>
         /// <param name="method">A delegate that processes requests for the specified API method. The delegate accepts an optional parameter
         /// of type P and a CancellationToken, and returns a Task that produces the result as an object.</param>
         /// <returns>true if the API method was successfully registered; otherwise, false.</returns>
-        /// <exception cref="ArgumentException">Thrown if methodName is null or consists only of white-space characters.</exception>
         /// <exception cref="ArgumentNullException">Thrown if method is null.</exception>
         public bool RegisterApi(string methodName, Func<P?, CancellationToken, Task<object?>> method) {
-            if (string.IsNullOrWhiteSpace(methodName)) {
-                throw new ArgumentException("Method name cannot be null or whitespace.", nameof(methodName));
-            }
             ArgumentNullException.ThrowIfNull(method);
+            methodName = methodName?.Trim() ?? "";
             return _requestHandlerMap.TryAdd(methodName, method);
         }
 
         /// <summary>
         /// Unregisters the API method with the specified name, if it exists.
         /// </summary>
-        /// <param name="methodName">The name of the API method to unregister. This value cannot be null or consist only of white-space characters.</param>
+        /// <param name="methodName">The name of the API method to unregister. Leading or trailing whitespace will be ignored and trimmed.</param>
         /// <returns>true if the API method was successfully unregistered; otherwise, false.</returns>
-        /// <exception cref="ArgumentException">Thrown if methodName is null or consists only of white-space characters.</exception>
         public bool UnregisterApi(string methodName) {
-            if (string.IsNullOrWhiteSpace(methodName)) {
-                throw new ArgumentException("Method name cannot be null or whitespace.", nameof(methodName));
-            }
+            methodName = methodName?.Trim() ?? "";
             return _requestHandlerMap.TryRemove(methodName, out _);
+        }
+
+        /// <summary>
+        /// Returns an enumerator that iterates through the registered API handlers.
+        /// </summary>
+        public IEnumerator<KeyValuePair<string, Func<P?, CancellationToken, Task<object?>>>> GetApis() {
+            return _requestHandlerMap.GetEnumerator();
+        }
+
+        /// <summary>
+        /// Determines whether an API method with the specified name exists.
+        /// </summary>
+        /// <param name="methodName">The name of the API method to check for existence. Leading or trailing whitespace will be ignored and trimmed.</param>
+        /// <returns>true if the API method exists; otherwise, false.</returns>
+        public bool HasApi(string methodName) {
+            methodName = methodName?.Trim() ?? "";
+            return _requestHandlerMap.ContainsKey(methodName);
+        }
+
+        /// <summary>
+        /// Removes all API request handlers from the collection.
+        /// </summary>
+        public void ClearApis() {
+            _requestHandlerMap.Clear();
         }
 
         #endregion
