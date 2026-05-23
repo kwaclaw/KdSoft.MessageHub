@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 
 namespace KdSoft.MessageHub.XPlatDemoClient
 {
-    class DemoHubClientFactory
+    public class DemoHubClientFactory
     {
         readonly ILoggerFactory _loggerFactory;
         readonly IOptions<DemoHubClientOptions> _options;

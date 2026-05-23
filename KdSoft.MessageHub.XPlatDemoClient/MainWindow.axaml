@@ -1,21 +1,53 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:datacontracts="using:System.Runtime.Serialization.DataContracts"
+        xmlns:local="using:KdSoft.MessageHub.XPlatDemoClient"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
         Width="800"
         Height="450"
         x:Class="KdSoft.MessageHub.XPlatDemoClient.MainWindow"
         Title="KdSoft.MessageHub.XPlatDemoClient">
-    <StackPanel>
-        <Button>One Way Message</Button>
-        <Button>Two Way Message</Button>
-        <ScrollViewer MaxHeight="400" Margin="10">
-            <TextBlock 
-                x:Name="MyTextBlock"
-                ScrollViewer.VerticalScrollBarVisibility="Auto"
-            >
-            </TextBlock>
-        </ScrollViewer>
-    </StackPanel>
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="5">
+            <Button Click="Subscribe_Click">Subscribe</Button>
+            <TextBox x:Name="SubscriptionTxt" Margin="5 0 0 0" KeyDown="SubscriptionTxt_KeyDown" />
+        </DockPanel>
+        <TabbedPage DockPanel.Dock="Top"
+                    x:DataType="local:DemoClientService"
+                    ItemsSource="{Binding Subscriptions}">
+            <TabbedPage.PageTemplate>
+                <DataTemplate x:DataType="local:DemoHubClient" >
+                    <ContentPage Header="{Binding Topic}">
+                        <!-- Content for the specific page -->
+                        <Grid ColumnDefinitions="Auto, *" RowDefinitions="Auto, 5, Auto, Auto, Auto, *" VerticalAlignment="Stretch" Margin="10" ColumnSpacing="5" RowSpacing="5">
+                            <Button Grid.Column="0" Grid.Row="0" Command="{Binding OneWay_Handler}" CommandParameter="{Binding Text, ElementName=OneWayTextBox}">Send One-Way</Button>
+                            <TextBox Grid.Column="1" Grid.Row="0" x:Name="OneWayTextBox" PlaceholderText="Enter one-way message"/>
+                            <Button Grid.Column="0" Grid.Row="2" Command="{Binding TwoWay_Handler}" CommandParameter="{Binding Text, ElementName=TwoWayTextBox}">Send Two-Way</Button>
+                            <TextBox Grid.Column="1" Grid.Row="2" x:Name="TwoWayTextBox" PlaceholderText="Message format: '[subtopic/]payload'"/>
+                            <Button Grid.Column="0" Grid.Row="3" Command="{Binding Register_Handler}" CommandParameter="{Binding Text, ElementName=RegisterTextBox}">Register Response</Button>
+                            <TextBox Grid.Column="1" Grid.Row="3" x:Name="RegisterTextBox" PlaceholderText="Registration format: '[subtopic/]response'" />
+                            <Label Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="4" Content="Messages" HorizontalContentAlignment="Center"/>
+                            <Border BorderBrush="Blue"
+                                    BorderThickness="2"
+                                    CornerRadius="4"
+                                    Padding="5"
+                                    Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="5"
+                                    VerticalAlignment="Stretch"
+                                    HorizontalAlignment="Stretch">
+                                <ScrollViewer>
+                                    <ItemsControl x:Name="MessagePane" ItemsSource="{Binding Messages}"
+                                                  HorizontalAlignment="Left"
+                                                  VerticalAlignment="Top"
+                                                  ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
+                    </ContentPage>
+                </DataTemplate>
+            </TabbedPage.PageTemplate>
+        </TabbedPage>
+    </DockPanel>
 </Window>

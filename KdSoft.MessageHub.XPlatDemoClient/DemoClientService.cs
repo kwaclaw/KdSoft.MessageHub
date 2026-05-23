@@ -1,22 +1,31 @@
-﻿using Avalonia;
+﻿using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Controls.Documents;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace KdSoft.MessageHub.XPlatDemoClient
 {
-    class DemoClientService: BackgroundService
+    public class DemoClientService: BackgroundService, INotifyPropertyChanged
     {
         const string LastEventIdFile = @"C:\Temp\XPlatDemoClientLastEventId-{0}.txt";
 
         readonly ILogger<DemoClientService> _logger;
         readonly DemoHubClientFactory _factory;
 
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        Dictionary<string, DemoHubClient> SubscriptionsMap { get; } = new();
+
+        public List<DemoHubClient> Subscriptions { get; private set; }
+
         public DemoClientService(DemoHubClientFactory factory, ILogger<DemoClientService> logger) {
             this._factory = factory;
             this._logger = logger;
+            this.Subscriptions = new List<DemoHubClient>();
         }
+
+        public ILogger Logger => _logger;
 
         static MainWindow? GetMainWindow() {
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktopLifetime) {
@@ -24,6 +33,7 @@ namespace KdSoft.MessageHub.XPlatDemoClient
             }
             return null;
         }
+
         static string? GetLastEventId(string client) {
             var file = string.Format(LastEventIdFile, client);
             return File.Exists(file) ? File.ReadAllText(file) : null;
@@ -34,56 +44,30 @@ namespace KdSoft.MessageHub.XPlatDemoClient
             File.WriteAllText(file, value);
         }
 
-        static void WriteUIText(string text) {
-            Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
-                var mainWindow = GetMainWindow();
-                var textBlockLines = mainWindow?.MyTextBlock.Inlines;
-                if (textBlockLines != null && !string.IsNullOrEmpty(text)) {
-                    textBlockLines.Add(new Run(text));
-                    textBlockLines.Add(new LineBreak());
-                }
-            });
+        public Task<string>? StartSubscription(string normalizedTopic, CancellationToken cancellationToken = default) {
+            if (SubscriptionsMap.ContainsKey(normalizedTopic)) {
+                return null;
+            }
+
+            var chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            var randomName = Random.Shared.GetString(chars.AsSpan(), 9);
+            var hubClient = _factory.CreateHubClient(randomName, normalizedTopic);
+            SubscriptionsMap[normalizedTopic] = hubClient;
+            // change property value to new instance for property change notification to work
+            Subscriptions = new List<DemoHubClient>(SubscriptionsMap.Values);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Subscriptions)));
+
+            var lastEventId = GetLastEventId(randomName);
+            var task = hubClient.StartAsync(lastEventId, cancellationToken);
+            return task.ContinueWith(t => {
+                var eventId = t.Result;
+                SetLastEventId(randomName, eventId ?? string.Empty);
+                return eventId ?? "";
+            }, cancellationToken);
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
-            var summerHubClient = _factory.CreateHubClient("summer", "sports/summer");
-            var winterHubClient = _factory.CreateHubClient("winter", "sports/winter");
-            var notificationClient = _factory.CreateHubClient("notification", "sports/notification");
-
-            var summerTask = summerHubClient.StartAsync(GetLastEventId("summer"), stoppingToken);
-
-            winterHubClient.RegisterApi("book", async (message, ct) => {
-                var receivedMsg = message?.ToString();
-                WriteUIText($"Received book event: {receivedMsg}");
-                await Task.Delay(100, ct); //simulate some work
-                return $"Answer to '{receivedMsg}'";
-            });
-            winterHubClient.RegisterApi("ski", async (message, ct) => {
-                var receivedMsg = message?.ToString();
-                WriteUIText($"Received ski event: {receivedMsg}");
-                await Task.Delay(200, ct); //simulate some work
-                return null;
-            });
-            winterHubClient.MessageReceived += (subtopic, message) => {
-                var receivedMsg = message?.Payload?.ToString();
-                WriteUIText($"Received {subtopic} event: {receivedMsg}");
-            };
-            var winterTask = winterHubClient.StartAsync(GetLastEventId("winter"), stoppingToken);
-
-            notificationClient.MessageReceived += (subtopic, message) => {
-                var receivedMsg = message?.Payload?.ToString();
-                WriteUIText($"Received {subtopic} notification: {receivedMsg}");
-            };
-            var notificationTask = notificationClient.StartAsync(GetLastEventId("notification"), stoppingToken);
-
-            var lastEventId = await summerTask.ConfigureAwait(false);
-            SetLastEventId("summer", lastEventId ?? string.Empty);
-
-            lastEventId = await winterTask.ConfigureAwait(false);
-            SetLastEventId("winter", lastEventId ?? string.Empty);
-
-            lastEventId = await notificationTask.ConfigureAwait(false);
-            SetLastEventId("notification", lastEventId ?? string.Empty);
+            // The service doesn't have any background work to do, so we just wait until cancellation is requested.
         }
     }
 }

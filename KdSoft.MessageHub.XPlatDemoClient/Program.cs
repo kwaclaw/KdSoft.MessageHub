@@ -16,20 +16,28 @@ namespace KdSoft.MessageHub.XPlatDemoClient
                     services.Configure<DemoHubClientOptions>(options);
                     services.AddHttpClient(DemoHubClient.DefaultHttpClientName);
                     services.AddSingleton<DemoHubClientFactory>();
-                    services.AddHostedService<DemoClientService>();
+                    services.AddSingleton<DemoClientService>();
+                    services.AddHostedService(sp => sp.GetRequiredService<DemoClientService>());
                 });
             var host = hostBuilder.Build();
 
             _ = host.StartAsync();
 
             // Start the Avalonia UI on the main thread
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            var appBuilder = BuildAvaloniaApp(host).StartWithClassicDesktopLifetime(args);
 
             // Ensure the host shuts down when the UI exits
             await host.StopAsync();
         }
 
         // Avalonia configuration, don't remove; also used by visual designer.
+        public static AppBuilder BuildAvaloniaApp(IHost host)
+            => AppBuilder.Configure(() => new App { ServiceProvider = host.Services })
+                .UsePlatformDetect()
+                .WithInterFont()
+                .LogToTrace();
+
+        // This overload is used by the visual designer.
         public static AppBuilder BuildAvaloniaApp()
             => AppBuilder.Configure<App>()
                 .UsePlatformDetect()
