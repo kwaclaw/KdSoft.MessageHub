@@ -16,6 +16,8 @@ namespace KdSoft.MessageHub.XPlatDemoClient
 
         public ObservableCollection<string> Messages { get; private set; } = new ObservableCollection<string>();
 
+        public CancellationTokenSource? StoppingTokenSource { get; set; } = null;
+
         protected override void OnMessageReceived(string subtopic, Message<object>? message) {
             base.OnMessageReceived(subtopic, message);
             var receivedMsg = message?.Payload?.ToString() ?? "null";

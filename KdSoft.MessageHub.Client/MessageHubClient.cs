@@ -17,6 +17,9 @@ namespace KdSoft.MessageHub.Client
     {
         public const string DefaultHttpClientName = "MessageHubClient";
 
+        static readonly HttpStatusCode[] _retryCodes = [ HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable,
+                HttpStatusCode.GatewayTimeout, HttpStatusCode.TooManyRequests, HttpStatusCode.RequestTimeout ];
+
         readonly string _topic;
         readonly HubClientOptions _options;
         readonly IHttpClientFactory _httpFactory;
@@ -40,15 +43,12 @@ namespace KdSoft.MessageHub.Client
             this._httpFactory = httpFactory;
             this._logger = logger;
 
-            HttpStatusCode[] retryCodes = [HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable,
-                HttpStatusCode.GatewayTimeout, HttpStatusCode.TooManyRequests, HttpStatusCode.RequestTimeout];
-
             _resiliencePipeline = new ResiliencePipelineBuilder<RetryInfo>()
                 .AddRetry(new RetryStrategyOptions<RetryInfo> {
                     ShouldHandle = (opts) => {
                         var result = false;
                         if (opts.Outcome.Exception is HttpRequestException hex) {
-                            if (hex.StatusCode != null && retryCodes.Contains(hex.StatusCode.Value)) {
+                            if (hex.StatusCode != null && _retryCodes.Contains(hex.StatusCode.Value)) {
                                 result = true;
                             }
                         }
@@ -201,7 +201,7 @@ namespace KdSoft.MessageHub.Client
         /// <summary>
         /// Connects to the message hub and starts processing incoming events.
         /// </summary>
-        /// <remarks>Do not call concurrently with itself, cancel orwait for the previous call to complete before invoking again.</remarks>
+        /// <remarks>Do not call concurrently with itself, cancel or wait for the previous call to complete before invoking again.</remarks>
         /// <param name="lastEventId">The ID of the last event received, used to resume the event stream.</param>
         /// <param name="cancelToken">Cancellation token to cancel the connection.</param>
         /// <returns>A Task that terminates when the connection is closed.</returns>

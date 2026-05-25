@@ -58,12 +58,24 @@ namespace KdSoft.MessageHub.XPlatDemoClient
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Subscriptions)));
 
             var lastEventId = GetLastEventId(randomName);
-            var task = hubClient.StartAsync(lastEventId, cancellationToken);
+            hubClient.StoppingTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var task = hubClient.StartAsync(lastEventId, hubClient.StoppingTokenSource.Token);
             return task.ContinueWith(t => {
                 var eventId = t.Result;
                 SetLastEventId(randomName, eventId ?? string.Empty);
                 return eventId ?? "";
             }, cancellationToken);
+        }
+
+        public void StopSubscription(string normalizedTopic) {
+            if (SubscriptionsMap.TryGetValue(normalizedTopic, out var hubClient)) {
+                hubClient.StoppingTokenSource?.Cancel();
+                if (SubscriptionsMap.Remove(normalizedTopic)) {
+                    // change property value to new instance for property change notification to work
+                    Subscriptions = new List<DemoHubClient>(SubscriptionsMap.Values);
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Subscriptions)));
+                }
+            }
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken) {

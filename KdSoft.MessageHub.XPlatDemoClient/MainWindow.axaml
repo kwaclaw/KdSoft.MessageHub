@@ -19,7 +19,19 @@
                     ItemsSource="{Binding Subscriptions}">
             <TabbedPage.PageTemplate>
                 <DataTemplate x:DataType="local:DemoHubClient" >
-                    <ContentPage Header="{Binding Topic}">
+                    <ContentPage>
+                        <ContentPage.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Topic}" FontSize="16" FontWeight="DemiBold"/>
+                                <Button Background="Transparent" Foreground="DarkGray"
+                                        Height="16" Width="16"
+                                        Click="Unsubscribe_Click">
+                                    <PathIcon
+                                        Data="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708"
+                                        Height="12" Width="12"/>
+                                </Button>
+                            </StackPanel>
+                        </ContentPage.Header>
                         <!-- Content for the specific page -->
                         <Grid ColumnDefinitions="Auto, *" RowDefinitions="Auto, 5, Auto, Auto, Auto, *" VerticalAlignment="Stretch" Margin="10" ColumnSpacing="5" RowSpacing="5">
                             <Button Grid.Column="0" Grid.Row="0" Command="{Binding OneWay_Handler}" CommandParameter="{Binding Text, ElementName=OneWayTextBox}">Send One-Way</Button>

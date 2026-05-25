@@ -36,5 +36,14 @@ namespace KdSoft.MessageHub.XPlatDemoClient
                 handleSubscribeEvent(normalizedTopic);
             }
         }
+
+        void Unsubscribe_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e) {
+            var source = (Button?)sender;
+            var dhc = (DemoHubClient?)source?.DataContext;
+            var dcs = (DemoClientService?)DataContext;
+            if (dhc != null && dcs != null) {
+                dcs.StopSubscription(dhc.Topic);
+            }
+        }
     }
 }
